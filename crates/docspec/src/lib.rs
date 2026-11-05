@@ -30,7 +30,7 @@
 //! |---------------------|-------------------------|-------------------------------|
 //! | `blocknote-writer`  | `BlockNote` JSON        | [`writers::BlockNoteWriter`]  |
 //! | `oxa-writer`        | `oxa.dev` JSON          | `writers::OxaWriter`          |
-//! | `html-writer`       | HTML (paragraphs, headings, thematic breaks) | `writers::HtmlWriter` |
+//! | `html-writer`       | HTML (paragraphs, headings, thematic breaks, code blocks) | `writers::HtmlWriter` |
 //! | `pandoc-native-writer` | Pandoc native block list | `writers::PandocNativeWriter` |
 //! | `markdown-writer`   | Markdown (paragraphs and headings only) | `writers::MarkdownWriter` |
 //!
