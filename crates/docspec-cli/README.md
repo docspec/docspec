@@ -131,7 +131,7 @@ Convert Markdown from stdin to BlockNote JSON on stdout:
 echo "# Hello" | docspec convert --from markdown --to blocknote
 ```
 
-Convert Markdown to HTML (experimental — paragraphs, headings and thematic breaks, text only):
+Convert Markdown to HTML (experimental — paragraphs, headings, thematic breaks, code blocks and text):
 
 ```bash
 echo "Hello" | docspec convert --from markdown --to html
