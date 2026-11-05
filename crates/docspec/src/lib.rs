@@ -165,8 +165,9 @@ pub mod writers {
     pub use docspec_oxa_writer::OxaWriter;
 
     /// Streaming HTML5 writer. Available when the `html-writer` feature is enabled.
-    /// Note: currently emits only `<html>/<body>`, `<p>`, `<h1>`–`<h6>`, `<hr>` and
-    /// text within paragraphs and headings; other events are silently ignored.
+    /// Note: currently emits only `<html>/<body>`, `<p>`, `<h1>`–`<h6>`, `<hr>`,
+    /// `<pre><code>` for code blocks, and text within paragraphs, headings and code
+    /// blocks; other events are silently ignored.
     #[cfg(feature = "html-writer")]
     #[cfg_attr(docsrs, doc(cfg(feature = "html-writer")))]
     pub use docspec_html_writer::HtmlWriter;
