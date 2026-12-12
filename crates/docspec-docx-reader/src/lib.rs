@@ -115,13 +115,6 @@ pub use docspec_core::EventSource;
 
 use docspec_core::Result;
 
-const _: for<'a> fn(&'a content_types::ContentTypes, &str) -> Option<&'a str> =
-    content_types::ContentTypes::lookup;
-fn _image_rel_fields(r: &rels::ImageRel) -> (&str, bool) {
-    (&r.target, r.is_external)
-}
-const _: for<'a> fn(&'a rels::ImageRel) -> (&'a str, bool) = _image_rel_fields;
-
 /// A streaming DOCX reader that implements [`EventSource`].
 ///
 /// `DocxReader` parses a DOCX archive and emits `DocSpec` events one at a time.
