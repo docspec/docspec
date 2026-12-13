@@ -174,6 +174,41 @@ mod tests {
     }
 
     #[test]
+    fn heading_then_paragraph() {
+        let mut buf: Vec<u8> = Vec::new();
+        let mut writer = HtmlWriter::new(&mut buf);
+        for event in [
+            Event::StartDocument {
+                id: None,
+                language: None,
+                metadata: None,
+            },
+            Event::StartHeading { level: 2, id: None },
+            Event::Text {
+                content: "Title".to_string(),
+            },
+            Event::EndHeading,
+            Event::StartParagraph {
+                alignment: None,
+                id: None,
+            },
+            Event::Text {
+                content: "Body".to_string(),
+            },
+            Event::EndParagraph,
+            Event::EndDocument,
+        ] {
+            writer.handle_event(event).unwrap();
+        }
+        writer.finish().unwrap();
+        let output = String::from_utf8(buf).unwrap();
+        assert_eq!(
+            output,
+            "<html><body><h2>Title</h2><p>Body</p></body></html>"
+        );
+    }
+
+    #[test]
     fn unsupported_events_are_silently_ignored() {
         let mut buf: Vec<u8> = Vec::new();
         let mut writer = HtmlWriter::new(&mut buf);
@@ -182,18 +217,16 @@ mod tests {
             language: None,
             metadata: None,
         });
-        let _r2 = writer.handle_event(Event::StartHeading { level: 1, id: None });
-        let _r3 = writer.handle_event(Event::EndHeading);
-        let _r4 = writer.handle_event(Event::StartUnorderedListItem {
+        let _r2 = writer.handle_event(Event::StartUnorderedListItem {
             id: None,
             level: 0,
             style_type: ListStyleType::Disc,
         });
-        let _r5 = writer.handle_event(Event::EndUnorderedListItem);
-        let _r6 = writer.handle_event(Event::StartTable { id: None });
-        let _r7 = writer.handle_event(Event::EndTable);
-        let _r8 = writer.handle_event(Event::ThematicBreak { id: None });
-        let _r9 = writer.handle_event(Event::Image {
+        let _r3 = writer.handle_event(Event::EndUnorderedListItem);
+        let _r4 = writer.handle_event(Event::StartTable { id: None });
+        let _r5 = writer.handle_event(Event::EndTable);
+        let _r6 = writer.handle_event(Event::ThematicBreak { id: None });
+        let _r7 = writer.handle_event(Event::Image {
             alt: None,
             decorative: false,
             id: None,
@@ -202,16 +235,16 @@ mod tests {
             },
             title: None,
         });
-        let _r10 = writer.handle_event(Event::LineBreak);
-        let _r11 = writer.handle_event(Event::SoftBreak);
-        let _r12 = writer.handle_event(Event::StartLink {
+        let _r8 = writer.handle_event(Event::LineBreak);
+        let _r9 = writer.handle_event(Event::SoftBreak);
+        let _r10 = writer.handle_event(Event::StartLink {
             href: "x".to_string(),
             id: None,
             title: None,
         });
-        let _r13 = writer.handle_event(Event::EndLink);
-        let _r14 = writer.handle_event(Event::EndDocument);
-        let _r15 = writer.finish();
+        let _r11 = writer.handle_event(Event::EndLink);
+        let _r12 = writer.handle_event(Event::EndDocument);
+        let _r13 = writer.finish();
         let output = String::from_utf8(buf).unwrap();
         assert_eq!(output, "<html><body></body></html>");
     }
