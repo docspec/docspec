@@ -71,6 +71,16 @@ const CONTENT_ENTRY: &str = "content.xml";
 /// Starts every error about malformed `content.xml` content.
 const CONTEXT: &str = "malformed content.xml";
 
+// Element names, matched by local name so any namespace prefix works.
+const A: &[u8] = b"a";
+const H: &[u8] = b"h";
+const LINE_BREAK: &[u8] = b"line-break";
+const P: &[u8] = b"p";
+const S: &[u8] = b"s";
+const SPAN: &[u8] = b"span";
+const TAB: &[u8] = b"tab";
+const TRACKED_CHANGES: &[u8] = b"tracked-changes";
+
 /// Which part of the stream comes next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -234,32 +244,32 @@ impl EventSource for OdtReader {
                 _ if self.skip_depth > 0 => None,
                 XmlEvent::Start(start) => match (self.block.is_some(), start.local_name().as_ref())
                 {
-                    (false, b"p") => {
+                    (false, P) => {
                         self.block = Some(Block::Paragraph);
                         Some(Event::StartParagraph {
                             alignment: None,
                             id: None,
                         })
                     }
-                    (false, b"h") => {
+                    (false, H) => {
                         // Absent means level 1; zero is not a level.
                         let level = number::<NonZeroU8>(&self.xml, &start, "outline-level")?
                             .map_or(1, NonZeroU8::get);
                         self.block = Some(Block::Heading);
                         Some(Event::StartHeading { id: None, level })
                     }
-                    (false, b"tracked-changes") => {
+                    (false, TRACKED_CHANGES) => {
                         self.skip_depth = 1;
                         None
                     }
-                    (false, _) | (true, b"span" | b"a") => None,
-                    (true, b"s") => {
+                    (false, _) | (true, SPAN | A) => None,
+                    (true, S) => {
                         // `u16` bounds the allocation a hostile count could force.
                         let count = number::<u16>(&self.xml, &start, "c")?.map_or(1, usize::from);
                         text(" ".repeat(count))
                     }
-                    (true, b"tab") => text("\t".to_string()),
-                    (true, b"line-break") => Some(Event::LineBreak),
+                    (true, TAB) => text("\t".to_string()),
+                    (true, LINE_BREAK) => Some(Event::LineBreak),
                     // Notes and frames hold paragraphs of their own, which must not nest.
                     (true, _) => {
                         self.skip_depth = 1;
@@ -267,11 +277,11 @@ impl EventSource for OdtReader {
                     }
                 },
                 XmlEvent::End(end) => match (self.block, end.local_name().as_ref()) {
-                    (Some(Block::Paragraph), b"p") => {
+                    (Some(Block::Paragraph), P) => {
                         self.block = None;
                         Some(Event::EndParagraph)
                     }
-                    (Some(Block::Heading), b"h") => {
+                    (Some(Block::Heading), H) => {
                         self.block = None;
                         Some(Event::EndHeading)
                     }
