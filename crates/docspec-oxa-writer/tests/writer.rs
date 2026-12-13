@@ -620,4 +620,49 @@ mod tests {
             ]))
         );
     }
+
+    #[test]
+    fn italic_text_becomes_emphasis() {
+        let v = run(vec![
+            start_document(),
+            start_paragraph(),
+            style(TextStyleKind::Italic),
+            text("x"),
+            Event::EndTextStyle,
+            end_para(),
+            end_doc(),
+        ]);
+        assert_eq!(
+            v,
+            para(&json!([
+                {"type": "Emphasis", "children": [{"type": "Text", "value": "x"}]}
+            ]))
+        );
+    }
+
+    #[test]
+    fn emphasis_nested_in_strong() {
+        let v = run(vec![
+            start_document(),
+            start_paragraph(),
+            style(TextStyleKind::Bold),
+            text("a"),
+            style(TextStyleKind::Italic),
+            text("b"),
+            Event::EndTextStyle,
+            Event::EndTextStyle,
+            end_para(),
+            end_doc(),
+        ]);
+        assert_eq!(
+            v,
+            para(&json!([{
+                "type": "Strong",
+                "children": [
+                    {"type": "Text", "value": "a"},
+                    {"type": "Emphasis", "children": [{"type": "Text", "value": "b"}]}
+                ]
+            }]))
+        );
+    }
 }
