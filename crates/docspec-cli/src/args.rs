@@ -123,8 +123,8 @@ pub enum CliOutputFormat {
     #[value(name = "html")]
     Html,
     /// `oxa.dev` JSON — EXPERIMENTAL: paragraphs, headings, thematic breaks, bold,
-    /// italic and subscript only; lists, tables, links and images are silently
-    /// dropped.
+    /// italic, subscript and superscript only; lists, tables, links and images are
+    /// silently dropped.
     #[value(name = "oxa")]
     Oxa,
     /// Pandoc native — EXPERIMENTAL: paragraphs, headings, styles and code only;

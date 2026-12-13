@@ -684,4 +684,23 @@ mod tests {
             ]))
         );
     }
+
+    #[test]
+    fn superscript_text_becomes_superscript() {
+        let v = run(vec![
+            start_document(),
+            start_paragraph(),
+            style(TextStyleKind::Superscript),
+            text("x"),
+            Event::EndTextStyle,
+            end_para(),
+            end_doc(),
+        ]);
+        assert_eq!(
+            v,
+            para(&json!([
+                {"type": "Superscript", "children": [{"type": "Text", "value": "x"}]}
+            ]))
+        );
+    }
 }
