@@ -122,8 +122,8 @@ pub enum CliOutputFormat {
     /// lists, tables, links and images are silently dropped.
     #[value(name = "html")]
     Html,
-    /// `oxa.dev` JSON — EXPERIMENTAL: paragraphs, headings, thematic breaks and text
-    /// only; lists, tables, links and images are silently dropped.
+    /// `oxa.dev` JSON — EXPERIMENTAL: paragraphs, headings, thematic breaks and
+    /// bold only; lists, tables, links and images are silently dropped.
     #[value(name = "oxa")]
     Oxa,
     /// Pandoc native — EXPERIMENTAL: paragraphs, headings, styles and code only;
