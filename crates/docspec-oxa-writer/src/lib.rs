@@ -4,9 +4,9 @@
 //! This crate provides a streaming [`OxaWriter`] that implements [`EventSink`] to convert
 //! `DocSpec` event streams into `oxa.dev` JSON format.
 //!
-//! **Experimental.** This writer emits paragraphs and their text, and nothing else.
-//! Headings, lists, tables, links, images and text styles are silently dropped. Do not
-//! rely on it where fidelity matters.
+//! **Experimental.** This writer emits paragraphs, headings and their text, and nothing
+//! else. Lists, tables, links, images and text styles are silently dropped. Do not rely
+//! on it where fidelity matters.
 //!
 //! # Design
 //!
@@ -17,6 +17,7 @@
 //!
 //! - `StartDocument` / `EndDocument` — document root
 //! - `StartParagraph` / `EndParagraph` — paragraph blocks
+//! - `StartHeading` / `EndHeading` — heading blocks, levels above 6 clamped to 6
 //! - `Text` — inline text content
 //!
 //! # Example
@@ -56,24 +57,25 @@ use docspec_json::{JsonEmitter, StrusonBackend};
 ///
 /// - `StartDocument` / `EndDocument`
 /// - `StartParagraph` / `EndParagraph`
+/// - `StartHeading` / `EndHeading`
 /// - `Text` (content only, styles dropped)
 ///
 /// All other events are silently ignored (no error, no panic).
 pub struct OxaWriter<W: Write> {
     document_open: bool,
-    in_paragraph: bool,
+    in_block: bool,
     json: JsonEmitter<StrusonBackend<W>>,
 }
 
 impl<W: Write> OxaWriter<W> {
-    /// Close the currently open paragraph, if any. No-op when no paragraph is open.
-    fn close_paragraph(&mut self) -> Result<()> {
-        if !self.in_paragraph {
+    /// Close the currently open paragraph or heading, if any. No-op when no block is open.
+    fn close_block(&mut self) -> Result<()> {
+        if !self.in_block {
             return Ok(());
         }
         self.json.close_array()?;
         self.json.close_object()?;
-        self.in_paragraph = false;
+        self.in_block = false;
         Ok(())
     }
 
@@ -83,7 +85,7 @@ impl<W: Write> OxaWriter<W> {
     pub fn new(writer: W) -> Self {
         Self {
             document_open: false,
-            in_paragraph: false,
+            in_block: false,
             json: JsonEmitter::new(StrusonBackend::new(writer)),
         }
     }
@@ -112,25 +114,36 @@ impl<W: Write> EventSink for OxaWriter<W> {
                 if !self.document_open {
                     return Ok(());
                 }
-                self.close_paragraph()?;
+                self.close_block()?;
                 self.json.close_array()?;
                 self.json.close_object()?;
                 self.document_open = false;
                 Ok(())
             }
             Event::StartParagraph { .. } => {
-                if !self.document_open || self.in_paragraph {
+                if !self.document_open || self.in_block {
                     return Ok(());
                 }
                 self.json.open_object()?;
                 self.json.key("type").value("Paragraph")?;
                 self.json.key("children").open_array()?;
-                self.in_paragraph = true;
+                self.in_block = true;
                 Ok(())
             }
-            Event::EndParagraph => self.close_paragraph(),
+            Event::StartHeading { level, .. } => {
+                if !self.document_open || self.in_block {
+                    return Ok(());
+                }
+                self.json.open_object()?;
+                self.json.key("type").value("Heading")?;
+                self.json.key("level").value(level.clamp(1, 6))?;
+                self.json.key("children").open_array()?;
+                self.in_block = true;
+                Ok(())
+            }
+            Event::EndParagraph | Event::EndHeading => self.close_block(),
             Event::Text { content } => {
-                if !self.in_paragraph {
+                if !self.in_block {
                     return Ok(());
                 }
                 self.json.object(|j| {

@@ -122,7 +122,7 @@ pub enum CliOutputFormat {
     /// lists, tables, links and images are silently dropped.
     #[value(name = "html")]
     Html,
-    /// `oxa.dev` JSON — EXPERIMENTAL: paragraphs and text only; headings, lists,
+    /// `oxa.dev` JSON — EXPERIMENTAL: paragraphs, headings and text only; lists,
     /// tables, links and images are silently dropped.
     #[value(name = "oxa")]
     Oxa,
