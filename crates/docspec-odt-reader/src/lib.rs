@@ -118,8 +118,9 @@ pub struct OdtReader {
     phase: Phase,
     /// The open paragraph or heading, if any. Blocks never nest.
     block: Option<Block>,
-    /// Whether a link is open; links never nest.
-    in_link: bool,
+    /// The open link, if any, holding how many `<text:a>` are open inside it.
+    /// Links never nest, so those inner anchors are transparent.
+    link: Option<usize>,
     /// Nesting depth inside a subtree that is being dropped; 0 when not skipping.
     skip_depth: usize,
     /// Elements opened and not yet closed; nonzero at EOF means a cut-off file.
@@ -194,7 +195,7 @@ impl OdtReader {
             scratch: Vec::new(),
             phase: Phase::NotStarted,
             block: None,
-            in_link: false,
+            link: None,
             skip_depth: 0,
             open_elements: 0,
             saw_root: false,
@@ -261,11 +262,15 @@ impl OdtReader {
                 _ if self.skip_depth > 0 => None,
                 XmlEvent::Start(start) => self.start_element(&start)?,
                 XmlEvent::End(end) => match (self.block, end.local_name().as_ref()) {
-                    (Some(_), A) if self.in_link => {
-                        self.in_link = false;
+                    (Some(_), A) if self.link == Some(0) => {
+                        self.link = None;
                         Some(Event::EndLink)
                     }
-                    (Some(_), P | H) if self.in_link => {
+                    (Some(_), A) if self.link.is_some() => {
+                        self.link = self.link.map(|inner| inner.saturating_sub(1));
+                        None
+                    }
+                    (Some(_), P | H) if self.link.is_some() => {
                         return Err(malformed("link not closed before its block ends"));
                     }
                     (Some(Block::Paragraph), P) => {
@@ -318,13 +323,17 @@ impl OdtReader {
                 self.skip_depth = 1;
                 None
             }
-            (true, A) if !self.in_link => {
+            (true, A) if self.link.is_some() => {
+                self.link = self.link.map(|inner| inner.saturating_add(1));
+                None
+            }
+            (true, A) => {
                 let attr = |name| docspec_xml::attr_string(&self.xml, start, name, CONTEXT);
                 // `xlink:href` is required by ODF; without it the element stays transparent.
                 let href = attr(b"href")?;
                 let title = attr(b"title")?;
                 href.map(|href| {
-                    self.in_link = true;
+                    self.link = Some(0);
                     Event::StartLink {
                         href,
                         id: None,
@@ -332,7 +341,7 @@ impl OdtReader {
                     }
                 })
             }
-            (false, _) | (true, SPAN | A) => None,
+            (false, _) | (true, SPAN) => None,
             (true, S) => {
                 // `u16` bounds the allocation a hostile count could force.
                 let count = number::<u16>(&self.xml, start, "c")?.map_or(1, usize::from);

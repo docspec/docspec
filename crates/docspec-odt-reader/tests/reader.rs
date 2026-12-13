@@ -179,15 +179,18 @@ fn link_inside_a_link_is_transparent() {
     assert_eq!(
         body_events(concat!(
             r#"<text:p><text:a xlink:href="x">a<text:span>"#,
-            r#"<text:a xlink:href="y">b</text:a></text:span></text:a>c</text:p>"#
+            r#"<text:a xlink:href="y">b</text:a><text:a>c</text:a>d</text:span>e</text:a>f</text:p>"#
         )),
         vec![
             start_paragraph(),
             start_link("x", None),
             text("a"),
             text("b"),
-            Event::EndLink,
             text("c"),
+            text("d"),
+            text("e"),
+            Event::EndLink,
+            text("f"),
             Event::EndParagraph,
         ]
     );
