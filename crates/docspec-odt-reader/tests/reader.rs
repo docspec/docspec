@@ -10,7 +10,7 @@
 
 use std::io::{Cursor, Write as _};
 
-use docspec_core::{Error, Event, EventSource as _};
+use docspec_core::{Error, Event, EventSource as _, ListStyleType};
 use docspec_odt_reader::OdtReader;
 use docspec_test_utils::{
     collect_events, synth_docx_with_entries, synth_odt, try_collect_events, CompressionMethod,
@@ -83,6 +83,24 @@ fn start_link(href: &str, title: Option<&str>) -> Event {
         id: None,
         title: title.map(str::to_string),
     }
+}
+
+fn start_item(level: u32) -> Event {
+    Event::StartUnorderedListItem {
+        id: None,
+        level,
+        style_type: ListStyleType::Disc,
+    }
+}
+
+/// `inner` wrapped in a list item at `level`.
+fn item(level: u32, inner: Vec<Event>) -> Vec<Event> {
+    [
+        vec![start_item(level)],
+        inner,
+        vec![Event::EndUnorderedListItem],
+    ]
+    .concat()
 }
 
 fn paragraph(content: &str) -> Vec<Event> {
@@ -270,15 +288,103 @@ fn references_and_cdata_become_text() {
 }
 
 #[test]
-fn paragraphs_in_lists_tables_and_sections_are_flattened() {
+fn paragraphs_in_tables_and_sections_are_flattened() {
     assert_eq!(
         body_events(concat!(
-            "<text:list><text:list-item><text:p>item</text:p></text:list-item></text:list>",
             "<table:table><table:table-row><table:table-cell><text:p>cell</text:p>",
             "</table:table-cell></table:table-row></table:table>",
             "<text:section><text:p>section</text:p></text:section>"
         )),
-        [paragraph("item"), paragraph("cell"), paragraph("section")].concat()
+        [paragraph("cell"), paragraph("section")].concat()
+    );
+}
+
+#[test]
+fn list_items_wrap_their_paragraphs() {
+    assert_eq!(
+        body_events(concat!(
+            "<text:list><text:list-item><text:p>a</text:p></text:list-item>",
+            "<text:list-item><text:p>b</text:p></text:list-item></text:list><text:p>c</text:p>"
+        )),
+        [
+            item(0, paragraph("a")),
+            item(0, paragraph("b")),
+            paragraph("c")
+        ]
+        .concat()
+    );
+}
+
+#[test]
+fn nested_lists_carry_their_level() {
+    assert_eq!(
+        body_events(concat!(
+            "<text:list><text:list-item><text:p>a</text:p>",
+            "<text:list><text:list-item><text:p>b</text:p>",
+            "<text:list><text:list-item><text:p>c</text:p></text:list-item></text:list>",
+            "</text:list-item></text:list>",
+            "<text:p>a2</text:p></text:list-item>",
+            "<text:list-item><text:p>d</text:p></text:list-item></text:list>"
+        )),
+        [
+            item(
+                0,
+                [
+                    paragraph("a"),
+                    item(1, [paragraph("b"), item(2, paragraph("c"))].concat()),
+                    paragraph("a2"),
+                ]
+                .concat()
+            ),
+            item(0, paragraph("d")),
+        ]
+        .concat()
+    );
+}
+
+#[test]
+fn list_header_is_transparent() {
+    assert_eq!(
+        body_events(concat!(
+            "<text:list><text:list-header><text:p>h</text:p></text:list-header>",
+            "<text:list-item><text:p>a</text:p></text:list-item></text:list>"
+        )),
+        [paragraph("h"), item(0, paragraph("a"))].concat()
+    );
+}
+
+#[test]
+fn list_inside_a_paragraph_is_dropped() {
+    assert_eq!(
+        body_events(concat!(
+            "<text:p>a<text:list><text:list-item><text:p>b</text:p></text:list-item>",
+            "</text:list>c</text:p>"
+        )),
+        vec![start_paragraph(), text("a"), text("c"), Event::EndParagraph]
+    );
+}
+
+#[test]
+fn list_item_closed_inside_a_paragraph_is_a_parse_error() {
+    assert_eq!(
+        parse_error("<text:list><text:list-item><text:p>a</text:list-item></text:p></text:list>"),
+        "malformed content.xml: list item closed before its block ends"
+    );
+}
+
+#[test]
+fn unclosed_list_item_at_eof_is_a_parse_error() {
+    assert_eq!(
+        parse_error("<text:list><text:list-item><text:p>a</text:p></text:list></text:list>"),
+        "malformed content.xml: unexpected end of file"
+    );
+}
+
+#[test]
+fn end_list_item_without_start_is_ignored() {
+    assert_eq!(
+        body_events("<text:section><text:p>a</text:p></text:list-item>"),
+        paragraph("a")
     );
 }
 
@@ -338,13 +444,13 @@ fn heading_inline_content_is_read_like_a_paragraph() {
 }
 
 #[test]
-fn headings_in_lists_are_flattened() {
+fn headings_in_list_items_stay_inside() {
     assert_eq!(
         body_events(concat!(
             r#"<text:list><text:list-item><text:h text:outline-level="2">numbered</text:h>"#,
             r#"</text:list-item></text:list>"#
         )),
-        heading(2, "numbered")
+        item(0, heading(2, "numbered"))
     );
 }
 
@@ -657,7 +763,7 @@ fn reads_a_document_saved_by_libreoffice() {
                 text("After a line break."),
                 Event::EndParagraph,
             ],
-            paragraph("List item"),
+            item(0, paragraph("List item")),
             paragraph("Cell"),
             paragraph("Last paragraph."),
             vec![Event::EndDocument],
