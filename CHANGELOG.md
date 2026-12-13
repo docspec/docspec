@@ -12,6 +12,89 @@ For pre-1.5.0 history of individual crates, see git tags matching
 
 ## [Unreleased]
 
+## [2.0.0-rc.3](https://github.com/docspec/docspec/compare/v2.0.0-rc.1...v2.0.0-rc.3) - 2026-12-13
+
+### Added
+
+- *(odt-reader)* read lists as bullet lists
+- *(odt-reader)* read hyperlinks
+- *(odt-reader)* read headings
+- *(html-writer)* write thematic breaks as hr
+- *(html-writer)* write headings as h1–h6
+- *(odt-reader)* read paragraphs from content.xml
+- *(odt-reader)* add placeholder ODT input that yields an empty document
+- *(odt-reader)* keep the text of text-namespace elements inside paragraphs
+- *(http)* serve an RFC 9727 API catalog at /.well-known/api-catalog
+- *(http)* publish an OpenAPI 3.1 document at /openapi.json
+- *(http)* serve /.well-known/docspec discovery document
+- *(http)* list supported media types on GET /conversion ([#518](https://github.com/docspec/docspec/pull/518))
+
+### Fixed
+
+- *(odt-reader)* take the input in constructors and reject directories
+- *(markdown-reader)* close text styles around links
+- *(docx-reader)* open run styles only for text
+- *(html-reader)* treat self-closing <p/> as a plain start tag
+- *(html-reader)* close the open paragraph when a new <p> starts
+- *(html-reader)* recover from HTML parse errors the way browsers do
+- *(odt-reader)* close a link only at its own anchor's end
+- *(odt-reader)* match text attributes by local name
+- *(http)* return std::io::Error from openapi_json
+- *(http)* weigh Accept by most specific range and strict qvalues
+- *(http)* stop reporting 422 client errors to Sentry and PostHog
+- *(http)* honour q weights in Accept negotiation
+- *(http)* leave the API catalog out of the OpenAPI document
+- *(http)* make the api-catalog Link header resolve under a path prefix
+- *(http)* leave the discovery endpoints out of the OpenAPI document
+- *(http)* describe Accept in prose and keep utoipa out of the public API
+- *(http)* make discovery links resolve under a path prefix
+- *(cli)* refuse an identical missing path and report identity lookup errors
+- *(cli)* refuse converting a file onto itself under any spelling of its path
+
+### Other
+
+- Merge pull request #556 from docspec/test/cli-exact-assertions
+- Merge pull request #561 from docspec/refactor/bom-probe-take
+- *(docspec)* name and document the BOM probe length
+- *(docspec)* read the BOM probe with Read::take
+- *(cli)* assert exact values instead of substrings on DocSpec's own output
+- *(docker)* move the builder off the EOL rust:alpine3.20 tag
+- Merge pull request #602 from docspec/fix/docx-empty-style-span
+- *(docx-reader)* cover a styled run whose drawing resolves to an image
+- *(xml)* extract docspec-xml from the docx and odt readers
+- *(docx-reader)* drop the dead-code workaround that clippy 1.100 rejects
+- *(zip)* extract docspec-zip from docx-reader
+- Merge pull request #609 from docspec/fix/592-html-recoverable-errors
+- *(html-reader)* name the p tag as a constant
+- *(odt-reader)* name element names as constants
+- Merge pull request #543 from docspec/docs/security-md-writer-buffers
+- list the BlockNote and Pandoc writer buffers in SECURITY.md
+- *(http)* publish openapi.json as a CI and release artifact
+- Merge pull request #550 from docspec/refactor/http-server-config
+- Merge pull request #549 from docspec/fix/http-422-telemetry
+- *(http)* [**breaking**] take ServerConfig directly and remove the never-parsed clap Args
+- Merge pull request #552 from docspec/refactor/http-drop-unused-async-allows
+- Merge pull request #540 from docspec/fix/http-accept-q-values
+- *(http)* delete the 11 dead unused_async allows
+- Merge pull request #554 from docspec/build/docker-builder-image
+- Merge pull request #547 from docspec/docs/http-readme-sentry-release
+- *(http)* check the read-only 405 problem body on the API catalog
+- *(http)* remove the /.well-known/docspec discovery document
+- *(http)* note the rc pre-release pin until 2.0.0 ships
+- *(http)* capture 500s with sentry::capture_error directly
+- *(http)* drop the SENTRY_RELEASE bullet and fix the dependency version snippets
+- *(http)* give the real reason discovery endpoints are not described
+- *(http)* download the OAS 3.1 meta-schema on demand instead of vendoring it
+- *(http)* check problem body members match the Problem schema
+- *(http)* drop trailing slash from discovery base URL example
+- *(http)* build 406 and 415 details from the MIME tables ([#517](https://github.com/docspec/docspec/pull/517))
+- Merge pull request #605 from docspec/fix/579-same-file
+- Merge pull request #604 from docspec/docs/599-odt-readme
+- *(cli)* make the lookup-error tests fail under fail-open and gate them to Linux
+- *(cli)* call odt a placeholder in the --from values
+- *(cli)* list odt among the --from values in the README
+- *(cli)* pin the clap bin name and strip forced colour in usage tests
+
 ## [2.0.0-rc.2](https://github.com/docspec/docspec/compare/v2.0.0-rc.1...v2.0.0-rc.2) - 2026-11-09
 
 ### Added
