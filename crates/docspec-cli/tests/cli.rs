@@ -623,13 +623,13 @@ mod tests {
     }
 
     #[test]
-    fn markdown_heading_is_dropped_by_paragraph_only_html_writer() {
+    fn markdown_heading_becomes_h1_in_html() {
         docspec_cmd()
             .args(["convert", "--from", "markdown", "--to", "html"])
-            .write_stdin("# Dropped\n\nKept paragraph")
+            .write_stdin("# Title\n\nKept paragraph")
             .assert()
             .success()
-            .stdout("<html><body><p>Kept paragraph</p></body></html>\n");
+            .stdout("<html><body><h1>Title</h1><p>Kept paragraph</p></body></html>\n");
     }
 
     #[test]

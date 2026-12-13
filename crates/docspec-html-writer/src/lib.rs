@@ -2,16 +2,36 @@
 
 //! Streaming HTML5 writer for `DocSpec` events.
 //!
-//! **Experimental.** This writer emits paragraphs and their text, and nothing else.
-//! Headings, lists, tables, links, images, text styles, block quotes, preformatted
-//! blocks and breaks are all silently dropped, as is any `Text` event that arrives
-//! outside a paragraph. A heading therefore produces no output at all — not even its
-//! text. Do not rely on this writer where fidelity matters.
+//! **Experimental.** This writer emits paragraphs, headings and their text, and
+//! nothing else. Heading levels 1–6 become `<h1>`–`<h6>`; HTML has no deeper level,
+//! so any other level becomes `<p>` and keeps its text. Lists, tables, links, images,
+//! text styles, block quotes, preformatted blocks and breaks are all silently
+//! dropped, as is any `Text` event that arrives outside a paragraph or heading. Do
+//! not rely on this writer where fidelity matters.
 
 use docspec_core::{Event, EventSink, Result};
 use html5ever::serialize::{HtmlSerializer, SerializeOpts, Serializer as _};
 use html5ever::{local_name, ns, LocalName, QualName};
 use std::io::Write;
+
+const BODY: LocalName = local_name!("body");
+const HEADINGS: [LocalName; 6] = [
+    local_name!("h1"),
+    local_name!("h2"),
+    local_name!("h3"),
+    local_name!("h4"),
+    local_name!("h5"),
+    local_name!("h6"),
+];
+const HTML: LocalName = local_name!("html");
+const P: LocalName = local_name!("p");
+
+/// The block whose element is currently open.
+enum Block {
+    /// A heading, holding the element it was written as.
+    Heading(LocalName),
+    Paragraph,
+}
 
 /// A streaming HTML5 writer for `DocSpec` events.
 ///
@@ -23,7 +43,7 @@ use std::io::Write;
 /// * `W` - Any type implementing [`Write`]
 pub struct HtmlWriter<W: Write> {
     finished: bool,
-    in_paragraph: bool,
+    open_block: Option<Block>,
     serializer: HtmlSerializer<W>,
     started: bool,
 }
@@ -43,7 +63,7 @@ impl<W: Write> HtmlWriter<W> {
             serializer: HtmlSerializer::new(writer, SerializeOpts::default()),
             started: false,
             finished: false,
-            in_paragraph: false,
+            open_block: None,
         }
     }
 
@@ -67,40 +87,57 @@ impl<W: Write> EventSink for HtmlWriter<W> {
         match event {
             Event::StartDocument { .. } => {
                 if !self.started && !self.finished {
-                    self.open(local_name!("html"))?;
-                    self.open(local_name!("body"))?;
+                    self.open(HTML)?;
+                    self.open(BODY)?;
                     self.started = true;
                 }
             }
             Event::EndDocument => {
                 if self.started && !self.finished {
-                    if self.in_paragraph {
-                        self.close(local_name!("p"))?;
-                        self.in_paragraph = false;
+                    match self.open_block.take() {
+                        Some(Block::Heading(name)) => self.close(name)?,
+                        Some(Block::Paragraph) => self.close(P)?,
+                        None => {}
                     }
-                    self.close(local_name!("body"))?;
-                    self.close(local_name!("html"))?;
+                    self.close(BODY)?;
+                    self.close(HTML)?;
                     self.finished = true;
                 }
             }
             Event::StartParagraph { .. } => {
-                if self.started && !self.finished && !self.in_paragraph {
-                    self.open(local_name!("p"))?;
-                    self.in_paragraph = true;
+                if self.started && !self.finished && self.open_block.is_none() {
+                    self.open(P)?;
+                    self.open_block = Some(Block::Paragraph);
                 }
             }
             Event::EndParagraph => {
-                if self.in_paragraph {
-                    self.close(local_name!("p"))?;
-                    self.in_paragraph = false;
+                if matches!(self.open_block, Some(Block::Paragraph)) {
+                    self.close(P)?;
+                    self.open_block = None;
                 }
             }
-            Event::Text { content } if self.in_paragraph => {
+            Event::StartHeading { level, .. } => {
+                if self.started && !self.finished && self.open_block.is_none() {
+                    let name = level
+                        .checked_sub(1)
+                        .and_then(|index| HEADINGS.get(usize::from(index)).cloned())
+                        .unwrap_or(P);
+                    self.open(name.clone())?;
+                    self.open_block = Some(Block::Heading(name));
+                }
+            }
+            Event::EndHeading => {
+                if let Some(Block::Heading(name)) = &self.open_block {
+                    self.close(name.clone())?;
+                    self.open_block = None;
+                }
+            }
+            Event::Text { content } if self.open_block.is_some() => {
                 self.serializer.write_text(&content)?;
             }
             _ => {
-                // Every other event (headings, lists, tables, links, images, text styles,
-                // breaks, and Text outside a paragraph) is dropped; see the crate docs.
+                // Every other event (lists, tables, links, images, text styles, breaks,
+                // and Text outside a paragraph or heading) is dropped; see the crate docs.
             }
         }
         Ok(())
@@ -240,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn ignored_events_no_effect() {
+    fn thematic_break_is_ignored() {
         assert_output(
             [
                 Event::StartDocument {
@@ -261,7 +298,7 @@ mod tests {
                 Event::ThematicBreak { id: None },
                 Event::EndDocument,
             ],
-            "<html><body><p>x</p></body></html>",
+            "<html><body><h1></h1><p>x</p></body></html>",
         );
     }
 
@@ -331,6 +368,131 @@ mod tests {
             ],
             "<html><body></body></html>",
         );
+    }
+
+    fn doc(blocks: impl IntoIterator<Item = Event>) -> Vec<Event> {
+        let mut events = vec![Event::StartDocument {
+            id: None,
+            language: None,
+            metadata: None,
+        }];
+        events.extend(blocks);
+        events.push(Event::EndDocument);
+        events
+    }
+
+    fn heading(level: u8, content: &str) -> [Event; 3] {
+        [
+            Event::StartHeading { level, id: None },
+            Event::Text {
+                content: content.to_string(),
+            },
+            Event::EndHeading,
+        ]
+    }
+
+    #[test]
+    fn heading_levels_map_to_h1_through_h6_and_others_to_p() {
+        for (level, expected) in [
+            (0, "<p>t</p>"),
+            (1, "<h1>t</h1>"),
+            (2, "<h2>t</h2>"),
+            (3, "<h3>t</h3>"),
+            (4, "<h4>t</h4>"),
+            (5, "<h5>t</h5>"),
+            (6, "<h6>t</h6>"),
+            (7, "<p>t</p>"),
+            (9, "<p>t</p>"),
+        ] {
+            assert_output(
+                doc(heading(level, "t")),
+                &format!("<html><body>{expected}</body></html>"),
+            );
+        }
+    }
+
+    #[test]
+    fn heading_text_is_escaped() {
+        assert_output(
+            doc(heading(2, "a & <b>")),
+            "<html><body><h2>a &amp; &lt;b&gt;</h2></body></html>",
+        );
+    }
+
+    #[test]
+    fn autoclose_heading_on_enddocument() {
+        assert_output(
+            doc([
+                Event::StartHeading { level: 3, id: None },
+                Event::Text {
+                    content: "open".to_string(),
+                },
+            ]),
+            "<html><body><h3>open</h3></body></html>",
+        );
+    }
+
+    #[test]
+    fn autoclose_deep_heading_on_enddocument() {
+        assert_output(
+            doc([Event::StartHeading { level: 8, id: None }]),
+            "<html><body><p></p></body></html>",
+        );
+    }
+
+    #[test]
+    fn block_starts_inside_heading_are_ignored() {
+        assert_output(
+            doc([
+                Event::StartHeading { level: 1, id: None },
+                Event::StartParagraph {
+                    alignment: None,
+                    id: None,
+                },
+                Event::StartHeading { level: 2, id: None },
+                Event::Text {
+                    content: "x".to_string(),
+                },
+                Event::EndParagraph,
+                Event::Text {
+                    content: "y".to_string(),
+                },
+                Event::EndHeading,
+            ]),
+            "<html><body><h1>xy</h1></body></html>",
+        );
+    }
+
+    #[test]
+    fn end_heading_inside_paragraph_is_ignored() {
+        assert_output(
+            doc([
+                Event::StartParagraph {
+                    alignment: None,
+                    id: None,
+                },
+                Event::EndHeading,
+                Event::Text {
+                    content: "still p".to_string(),
+                },
+                Event::EndParagraph,
+            ]),
+            "<html><body><p>still p</p></body></html>",
+        );
+    }
+
+    #[test]
+    fn heading_before_start_document_is_ignored() {
+        let mut events = heading(1, "early").to_vec();
+        events.extend(doc([]));
+        assert_output(events, "<html><body></body></html>");
+    }
+
+    #[test]
+    fn heading_after_end_document_is_ignored() {
+        let mut events = doc([]);
+        events.extend(heading(1, "late"));
+        assert_output(events, "<html><body></body></html>");
     }
 
     #[test]

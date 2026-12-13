@@ -95,12 +95,12 @@ content is missing from the output.
 - `blocknote` — **Supported.** Headings, lists, tables, links, images, styles, block quotes, code
 - `pandoc-native` — *Experimental.* Paragraphs, headings, text styles and code blocks; lists, tables, links and images are dropped
 - `markdown` — *Experimental.* Paragraphs and headings only, text only
-- `html` — *Experimental.* Paragraphs and text only; headings, lists, tables, links and images are dropped
+- `html` — *Experimental.* Paragraphs and headings, text only; lists, tables, links and images are dropped
 - `oxa` — *Experimental.* Paragraphs and text only; headings, lists, tables, links and images are dropped
 
-> **Worked example.** `echo '# Foo' | docspec convert --from markdown --to html` prints
-> `<html><body></body></html>` — the heading is dropped, and its text with it, because the
-> HTML writer only emits text inside a paragraph.
+> **Worked example.** `printf '# Foo\n\n- item\n' | docspec convert --from markdown --to html`
+> prints `<html><body><h1>Foo</h1><p>item</p></body></html>` — the heading is kept, but the
+> list is dropped and only its item's paragraph survives.
 
 See the [format matrix](https://github.com/docspec/docspec/blob/main/README.md#what-it-reads-and-writes)
 for the canonical status of every format.
@@ -131,7 +131,7 @@ Convert Markdown from stdin to BlockNote JSON on stdout:
 echo "# Hello" | docspec convert --from markdown --to blocknote
 ```
 
-Convert Markdown to HTML (experimental — paragraphs and text only):
+Convert Markdown to HTML (experimental — paragraphs and headings, text only):
 
 ```bash
 echo "Hello" | docspec convert --from markdown --to html
