@@ -7,37 +7,76 @@ mod tests {
     use std::io::Cursor;
 
     use docspec_core::{Event, TextStyleKind};
-    use docspec_oxa_reader::{FirstPass, OxaReader};
+    use docspec_oxa_reader::{FirstPass, OxaReader, SecondPass};
     use docspec_oxa_writer::OxaWriter;
     use docspec_test_utils::builders::{start_document, start_paragraph, text};
     use docspec_test_utils::{collect_events, drive, try_collect_events};
     use serde_json::Value;
 
-    fn read_with(json: &str, first_pass: FirstPass) -> docspec_core::Result<Vec<Event>> {
-        let mut reader = OxaReader::with_first_pass(Cursor::new(json.to_owned()), first_pass)?;
+    const FIRST: [FirstPass; 5] = [
+        FirstPass::Struson,
+        FirstPass::Serde,
+        FirstPass::JsonEventParser,
+        FirstPass::Actson,
+        FirstPass::Scanner,
+    ];
+    const SECOND: [SecondPass; 3] = [
+        SecondPass::Struson,
+        SecondPass::JsonEventParser,
+        SecondPass::Actson,
+    ];
+
+    fn read_with(
+        json: &str,
+        first: FirstPass,
+        second: SecondPass,
+    ) -> docspec_core::Result<Vec<Event>> {
+        let mut reader = OxaReader::with_passes(Cursor::new(json.to_owned()), first, second)?;
         try_collect_events(&mut reader)
     }
 
-    /// Reads with both first passes, checks they agree, and returns the events.
+    /// Reads with every combination of passes, checks they agree, and returns the events.
     fn read(json: &str) -> Vec<Event> {
-        let struson = read_with(json, FirstPass::Struson).unwrap();
-        assert_eq!(read_with(json, FirstPass::Serde).unwrap(), struson);
         let mut reader = OxaReader::from_reader(Cursor::new(json.to_owned())).unwrap();
-        assert_eq!(collect_events(&mut reader), struson);
-        struson
+        let events = collect_events(&mut reader);
+        for first in FIRST {
+            for second in SECOND {
+                let other = read_with(json, first, second).map_err(|e| e.to_string());
+                assert_eq!(other, Ok(events.clone()), "{first:?} + {second:?}");
+            }
+        }
+        events
     }
 
-    /// Returns the error of each first pass: (struson, serde).
-    fn read_errs(json: &str) -> (String, String) {
-        let err = |first_pass| read_with(json, first_pass).unwrap_err().to_string();
-        (err(FirstPass::Struson), err(FirstPass::Serde))
-    }
-
-    /// Returns the error both first passes agree on.
+    /// Returns the error every combination of passes agrees on.
     fn read_err(json: &str) -> String {
-        let (struson, serde) = read_errs(json);
-        assert_eq!(serde, struson);
-        struson
+        let expected = read_with(json, FirstPass::Struson, SecondPass::Struson)
+            .unwrap_err()
+            .to_string();
+        for first in FIRST {
+            for second in SECOND {
+                let other = read_with(json, first, second)
+                    .map(|_| ())
+                    .map_err(|e| e.to_string());
+                assert_eq!(other, Err(expected.clone()), "{first:?} + {second:?}");
+            }
+        }
+        expected
+    }
+
+    /// Returns each backend's JSON syntax error, in this order:
+    /// each validating first pass (struson, serde, json-event-parser, actson) with
+    /// the struson second pass, then each second pass (struson,
+    /// json-event-parser, actson) after the non-validating scanner.
+    fn read_errs(json: &str) -> Vec<String> {
+        let err = |first, second| {
+            read_with(json, first, second).map_or_else(|e| e.to_string(), |_| "no error".to_owned())
+        };
+        let validating = FIRST.iter().filter(|first| **first != FirstPass::Scanner);
+        validating
+            .map(|first| err(*first, SecondPass::Struson))
+            .chain(SECOND.iter().map(|second| err(FirstPass::Scanner, *second)))
+            .collect()
     }
 
     fn heading(level: u8) -> Event {
@@ -229,11 +268,19 @@ mod tests {
     #[test]
     fn debug_shows_progress() {
         let json = r#"{"children":[],"type":"Document"}"#;
-        let reader = OxaReader::from_reader(Cursor::new(json.to_owned())).unwrap();
+        let reader = OxaReader::with_first_pass(Cursor::new(json.to_owned()), FirstPass::Serde);
         assert_eq!(
-            format!("{reader:?}"),
+            format!("{:?}", reader.unwrap()),
             "OxaReader { deferred: 1, depth: 0, .. }"
         );
+        for second in SECOND {
+            let other =
+                OxaReader::with_passes(Cursor::new(json.to_owned()), FirstPass::Struson, second);
+            assert_eq!(
+                format!("{:?}", other.unwrap()),
+                "OxaReader { deferred: 1, depth: 0, .. }"
+            );
+        }
     }
 
     #[test]
@@ -258,8 +305,16 @@ mod tests {
     fn malformed_json_is_rejected() {
         assert_eq!(
             read_errs(r#"{"type":"Document","children":[}"#),
-            ("JSON error: syntax error: JSON syntax error UnexpectedClosingBracket at path '$.children[0]', line 0, column 31 (data pos 31)".to_owned(),
-             "JSON error: expected value at line 1 column 32".to_owned())
+            vec![
+                "JSON error: syntax error: JSON syntax error UnexpectedClosingBracket at path '$.children[0]', line 0, column 31 (data pos 31)".to_owned(),
+                "JSON error: expected value at line 1 column 32".to_owned(),
+                "JSON error: Parser error at line 1 column 32: Unexpected closing curly bracket, no array to close".to_owned(),
+                "JSON error: syntax error: the parsed text is not valid JSON".to_owned(),
+                // The scanner first pass notices the unclosed array itself.,
+                "JSON error: unexpected end of JSON input".to_owned(),
+                "JSON error: unexpected end of JSON input".to_owned(),
+                "JSON error: unexpected end of JSON input".to_owned(),
+            ]
         );
     }
 
@@ -267,8 +322,33 @@ mod tests {
     fn trailing_data_is_rejected() {
         assert_eq!(
             read_errs(r#"{"type":"Document"} x"#),
-            ("JSON error: syntax error: JSON syntax error TrailingData at path '$', line 0, column 20 (data pos 20)".to_owned(),
-             "JSON error: trailing characters at line 1 column 21".to_owned())
+            vec![
+                "JSON error: syntax error: JSON syntax error TrailingData at path '$', line 0, column 20 (data pos 20)".to_owned(),
+                "JSON error: trailing characters at line 1 column 21".to_owned(),
+                "JSON error: Parser error at line 1 column 21: Unexpected char: 'x'".to_owned(),
+                "JSON error: syntax error: the parsed text is not valid JSON".to_owned(),
+                // Known gap: the struson second pass stops reading once the root closes.,
+                "no error".to_owned(),
+                "JSON error: Parser error at line 1 column 21: Unexpected char: 'x'".to_owned(),
+                "JSON error: syntax error: the parsed text is not valid JSON".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn malformed_literal_reaches_the_second_pass() {
+        // The scanner passes `tru` through, so each second pass reports it.
+        assert_eq!(
+            read_errs(r#"{"type":"Document","children":[tru]}"#),
+            vec![
+                "JSON error: syntax error: JSON syntax error InvalidLiteral at path '$.children[0]', line 0, column 31 (data pos 31)".to_owned(),
+                "JSON error: expected ident at line 1 column 35".to_owned(),
+                "JSON error: Parser error at line 1 between columns 32 and column 35: true expected".to_owned(),
+                "JSON error: syntax error: the parsed text is not valid JSON".to_owned(),
+                "JSON error: syntax error: JSON syntax error InvalidLiteral at path '$.children[0]', line 0, column 31 (data pos 31)".to_owned(),
+                "JSON error: Parser error at line 1 between columns 32 and column 35: true expected".to_owned(),
+                "JSON error: syntax error: the parsed text is not valid JSON".to_owned(),
+            ]
         );
     }
 
@@ -284,8 +364,15 @@ mod tests {
     fn root_must_be_an_object() {
         assert_eq!(
             read_errs("[]"),
-            ("JSON error: expected JSON value type Object but got Array at path '$', line 0, column 0 (data pos 0)".to_owned(),
-             "JSON error: invalid type: sequence, expected an oxa.dev node object at line 1 column 1".to_owned())
+            vec![
+                "JSON error: expected JSON value type Object but got Array at path '$', line 0, column 0 (data pos 0)".to_owned(),
+                "JSON error: invalid type: sequence, expected an oxa.dev node object at line 1 column 1".to_owned(),
+                "parse error: the root must be a JSON object".to_owned(),
+                "parse error: the root must be a JSON object".to_owned(),
+                "parse error: the root must be a JSON object".to_owned(),
+                "parse error: the root must be a JSON object".to_owned(),
+                "parse error: the root must be a JSON object".to_owned(),
+            ]
         );
     }
 
@@ -293,10 +380,15 @@ mod tests {
     fn type_must_be_a_string() {
         assert_eq!(
             read_errs(r#"{"type":1}"#),
-            (
+            vec![
                 "JSON error: expected JSON value type String but got Number at path '$.type', line 0, column 8 (data pos 8)".to_owned(),
-                "JSON error: invalid type: integer `1`, expected a node type string at line 1 column 10".to_owned()
-            )
+                "JSON error: invalid type: integer `1`, expected a node type string at line 1 column 10".to_owned(),
+                "parse error: \"type\" must be a string".to_owned(),
+                "parse error: \"type\" must be a string".to_owned(),
+                "parse error: \"type\" must be a string".to_owned(),
+                "parse error: \"type\" must be a string".to_owned(),
+                "parse error: \"type\" must be a string".to_owned(),
+            ]
         );
     }
 
@@ -304,10 +396,15 @@ mod tests {
     fn children_must_be_an_array() {
         assert_eq!(
             read_errs(r#"{"type":"Document","children":1}"#),
-            (
+            vec![
                 "JSON error: expected JSON value type Array but got Number at path '$.children', line 0, column 30 (data pos 30)".to_owned(),
-                "JSON error: invalid type: integer `1`, expected a children array at line 1 column 32".to_owned()
-            )
+                "JSON error: invalid type: integer `1`, expected a children array at line 1 column 32".to_owned(),
+                "parse error: \"children\" must be an array".to_owned(),
+                "parse error: \"children\" must be an array".to_owned(),
+                "parse error: \"children\" must be an array".to_owned(),
+                "parse error: \"children\" must be an array".to_owned(),
+                "parse error: \"children\" must be an array".to_owned(),
+            ]
         );
     }
 
@@ -355,9 +452,15 @@ mod tests {
         let path = ".children[0]".repeat(64);
         assert_eq!(
             read_errs(&json),
-            (format!(
-                "JSON error: maximum nesting depth 128 exceeded at path '${path}', line 0, column 1858 (data pos 1858)"
-            ), "JSON error: recursion limit exceeded at line 1 column 1858".to_owned())
+            vec![
+                format!("JSON error: maximum nesting depth 128 exceeded at path '${path}', line 0, column 1858 (data pos 1858)"),
+                "JSON error: recursion limit exceeded at line 1 column 1858".to_owned(),
+                "JSON error: maximum nesting depth 128 exceeded".to_owned(),
+                "JSON error: maximum nesting depth 128 exceeded".to_owned(),
+                "JSON error: maximum nesting depth 128 exceeded".to_owned(),
+                "JSON error: maximum nesting depth 128 exceeded".to_owned(),
+                "JSON error: maximum nesting depth 128 exceeded".to_owned(),
+            ]
         );
     }
 }

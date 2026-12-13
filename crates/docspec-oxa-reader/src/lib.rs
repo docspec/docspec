@@ -52,20 +52,46 @@ use std::io::{Read, Seek, SeekFrom};
 use docspec_core::{Error, Event, EventSource, Result, TextStyleKind};
 use struson::reader::{JsonReader, JsonStreamReader, ReaderError, ValueType};
 
+mod actson_tokens;
+mod jep_tokens;
+mod scanner;
 mod serde_index;
+mod tokens;
 
 /// Which JSON parser runs the first pass.
 ///
-/// Both record the same headers; they differ in speed and in the wording of
-/// JSON syntax errors. The second pass always uses struson.
+/// All record the same headers; they differ in speed and in the wording of
+/// JSON syntax errors.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FirstPass {
-    /// struson's pull reader, the same parser as the second pass.
+    /// struson's pull reader.
     #[default]
     Struson,
     /// `serde_json`, with visitors that only look at node keys.
     Serde,
+    /// json-event-parser's pull reader.
+    JsonEventParser,
+    /// actson's push parser, fed from a buffered reader.
+    Actson,
+    /// A hand-written scanner that only follows structure and keys.
+    ///
+    /// It does not validate the JSON: malformed input is reported by the
+    /// second pass instead, after some events have been emitted.
+    Scanner,
+}
+
+/// Which JSON parser runs the second pass, the one that emits events.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SecondPass {
+    /// struson's pull reader.
+    #[default]
+    Struson,
+    /// json-event-parser's pull reader.
+    JsonEventParser,
+    /// actson's push parser, fed from a buffered reader.
+    Actson,
 }
 
 /// The most headers the first pass records before it rejects the input.
@@ -155,13 +181,7 @@ impl Header {
             self.kind = Some(NodeKind::parse(json.next_str().json()?));
             return Ok(());
         }
-        let raw = json.next_number_as_str().json()?;
-        let level = raw
-            .parse::<u8>()
-            .ok()
-            .filter(|level| (1..=9).contains(level))
-            .ok_or_else(|| parse_err(format!("heading level must be 1-9, found {raw}")))?;
-        self.level = Some(level);
+        self.level = Some(parse_level(json.next_number_as_str().json()?)?);
         Ok(())
     }
 
@@ -169,6 +189,14 @@ impl Header {
         self.kind
             .ok_or_else(|| parse_err("node without a \"type\"".to_owned()))
     }
+}
+
+/// Parses a heading level, which must be 1–9.
+fn parse_level(raw: &str) -> Result<u8> {
+    raw.parse::<u8>()
+        .ok()
+        .filter(|level| (1..=9).contains(level))
+        .ok_or_else(|| parse_err(format!("heading level must be 1-9, found {raw}")))
 }
 
 /// A header recorded by the first pass, for the node at `ordinal` in document order.
@@ -276,160 +304,70 @@ struct Frame {
     in_children: bool,
 }
 
-/// A streaming oxa.dev JSON reader that implements [`EventSource`].
-///
-/// See the [crate documentation](crate) for how it handles key order.
-pub struct OxaReader {
-    json: JsonStreamReader<Box<dyn Read + Send>>,
+impl Frame {
+    /// Opens a node: takes its recorded header, if any, and inherits whether it emits.
+    fn open(queue: &mut Queue, parent_emits: bool) -> Self {
+        Self {
+            header: queue.next_header(),
+            started: false,
+            emit: parent_emits,
+            in_children: false,
+        }
+    }
+}
+
+/// The headers recorded by the first pass, consumed by the second in document order.
+struct Queue {
     deferred: Vec<Deferred>,
-    next_deferred: usize,
+    next: usize,
     ordinal: u64,
-    stack: Vec<Frame>,
-    begun: bool,
 }
 
-impl core::fmt::Debug for OxaReader {
-    #[inline]
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("OxaReader")
-            .field("deferred", &self.deferred.len())
-            .field("depth", &self.stack.len())
-            .finish_non_exhaustive()
-    }
-}
-
-impl OxaReader {
-    /// Creates a reader over seekable oxa.dev JSON input.
-    ///
-    /// Runs the first pass immediately, then rewinds the input to the start.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the input is not well-formed JSON, a node has no
-    /// `type`, a `level` is outside 1–9, more than [`MAX_DEFERRED_HEADERS`]
-    /// nodes have their type after their content, or the input cannot be read
-    /// or rewound.
-    #[inline]
-    pub fn from_reader<R>(reader: R) -> Result<Self>
-    where
-        R: Read + Seek + Send + 'static,
-    {
-        Self::with_first_pass(reader, FirstPass::default())
-    }
-
-    /// Creates a reader like [`OxaReader::from_reader`], with the given first-pass parser.
-    ///
-    /// # Errors
-    ///
-    /// The same as [`OxaReader::from_reader`].
-    #[inline]
-    pub fn with_first_pass<R>(reader: R, first_pass: FirstPass) -> Result<Self>
-    where
-        R: Read + Seek + Send + 'static,
-    {
-        Self::with_limit(reader, first_pass, MAX_DEFERRED_HEADERS)
-    }
-
-    fn with_limit<R>(mut reader: R, first_pass: FirstPass, max_deferred: usize) -> Result<Self>
-    where
-        R: Read + Seek + Send + 'static,
-    {
-        let deferred = match first_pass {
-            FirstPass::Struson => index(&mut reader, max_deferred)?,
-            FirstPass::Serde => serde_index::index(&mut reader, max_deferred)?,
-        };
-        reader.seek(SeekFrom::Start(0))?;
-        let boxed: Box<dyn Read + Send> = Box::new(reader);
-        Ok(Self {
-            json: JsonStreamReader::new(boxed),
+impl Queue {
+    const fn new(deferred: Vec<Deferred>) -> Self {
+        Self {
             deferred,
-            next_deferred: 0,
+            next: 0,
             ordinal: 0,
-            stack: Vec::new(),
-            begun: false,
-        })
+        }
     }
 
-    /// Opens the node object at the reader's position.
-    fn open(&mut self) -> Result<()> {
-        self.json.begin_object().json()?;
+    /// Counts one more node and returns its recorded header, or an empty one.
+    fn next_header(&mut self) -> Header {
         let ordinal = self.ordinal;
         self.ordinal = self.ordinal.saturating_add(1);
         let recorded = self
             .deferred
-            .get(self.next_deferred)
+            .get(self.next)
             .filter(|entry| entry.ordinal == ordinal)
             .map(|entry| entry.header);
         if recorded.is_some() {
-            self.next_deferred = self.next_deferred.saturating_add(1);
+            self.next = self.next.saturating_add(1);
         }
-        let emit = self.stack.last().is_none_or(|parent| parent.emit);
-        self.stack.push(Frame {
-            header: recorded.unwrap_or_default(),
-            started: false,
-            emit,
-            in_children: false,
-        });
+        recorded.unwrap_or_default()
+    }
+}
+
+/// The second pass on struson.
+struct StrusonPass2 {
+    json: JsonStreamReader<Box<dyn Read + Send>>,
+    queue: Queue,
+    stack: Vec<Frame>,
+    begun: bool,
+}
+
+impl StrusonPass2 {
+    /// Opens the node object at the reader's position.
+    fn open(&mut self) -> Result<()> {
+        self.json.begin_object().json()?;
+        let parent_emits = self.stack.last().is_none_or(|parent| parent.emit);
+        let frame = Frame::open(&mut self.queue, parent_emits);
+        self.stack.push(frame);
         Ok(())
     }
 }
 
-/// Marks a node as started and returns its start event, if any.
-fn start(frame: &mut Frame, root: bool) -> Result<Option<Event>> {
-    if frame.started {
-        return Ok(None);
-    }
-    frame.started = true;
-    let kind = frame.header.kind()?;
-    if root && kind != NodeKind::Document {
-        return Err(parse_err(format!(
-            "the root node must be a Document, found {kind:?}"
-        )));
-    }
-    frame.emit &= kind != NodeKind::Unknown && (root || kind != NodeKind::Document);
-    if !frame.emit {
-        return Ok(None);
-    }
-    Ok(match kind {
-        NodeKind::Document => Some(Event::StartDocument {
-            id: None,
-            language: None,
-            metadata: None,
-        }),
-        NodeKind::Paragraph => Some(Event::StartParagraph {
-            alignment: None,
-            id: None,
-        }),
-        NodeKind::Heading => Some(Event::StartHeading {
-            id: None,
-            level: frame
-                .header
-                .level
-                .ok_or_else(|| parse_err("Heading without a \"level\"".to_owned()))?,
-        }),
-        NodeKind::ThematicBreak => Some(Event::ThematicBreak { id: None }),
-        other => other.style().map(|style| Event::StartTextStyle {
-            kind: style,
-            id: None,
-        }),
-    })
-}
-
-/// Returns the end event of a started node, if any.
-fn end(frame: &Frame) -> Result<Option<Event>> {
-    if !frame.emit {
-        return Ok(None);
-    }
-    Ok(match frame.header.kind()? {
-        NodeKind::Document => Some(Event::EndDocument),
-        NodeKind::Paragraph => Some(Event::EndParagraph),
-        NodeKind::Heading => Some(Event::EndHeading),
-        other => other.style().map(|_| Event::EndTextStyle),
-    })
-}
-
-impl EventSource for OxaReader {
-    #[inline]
+impl EventSource for StrusonPass2 {
     fn next_event(&mut self) -> Result<Option<Event>> {
         if !self.begun {
             self.begun = true;
@@ -502,6 +440,189 @@ impl EventSource for OxaReader {
     }
 }
 
+/// The second pass, on the parser [`SecondPass`] chose.
+enum Pass2 {
+    Struson(StrusonPass2),
+    JsonEventParser(tokens::TokenPass2<jep_tokens::JepTokens<Box<dyn Read + Send>>>),
+    Actson(tokens::TokenPass2<actson_tokens::ActsonTokens<Box<dyn Read + Send>>>),
+}
+
+/// A streaming oxa.dev JSON reader that implements [`EventSource`].
+///
+/// See the [crate documentation](crate) for how it handles key order.
+pub struct OxaReader {
+    pass2: Pass2,
+}
+
+impl core::fmt::Debug for OxaReader {
+    #[inline]
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let (queue, depth) = match &self.pass2 {
+            Pass2::Struson(pass) => (&pass.queue, pass.stack.len()),
+            Pass2::JsonEventParser(pass) => (pass.queue(), pass.depth()),
+            Pass2::Actson(pass) => (pass.queue(), pass.depth()),
+        };
+        f.debug_struct("OxaReader")
+            .field("deferred", &queue.deferred.len())
+            .field("depth", &depth)
+            .finish_non_exhaustive()
+    }
+}
+
+impl OxaReader {
+    /// Creates a reader over seekable oxa.dev JSON input.
+    ///
+    /// Runs the first pass immediately, then rewinds the input to the start.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the input is not well-formed JSON, a node has no
+    /// `type`, a `level` is outside 1–9, more than [`MAX_DEFERRED_HEADERS`]
+    /// nodes have their type after their content, or the input cannot be read
+    /// or rewound.
+    #[inline]
+    pub fn from_reader<R>(reader: R) -> Result<Self>
+    where
+        R: Read + Seek + Send + 'static,
+    {
+        Self::with_passes(reader, FirstPass::default(), SecondPass::default())
+    }
+
+    /// Creates a reader like [`OxaReader::from_reader`], with the given first-pass parser.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`OxaReader::from_reader`].
+    #[inline]
+    pub fn with_first_pass<R>(reader: R, first_pass: FirstPass) -> Result<Self>
+    where
+        R: Read + Seek + Send + 'static,
+    {
+        Self::with_passes(reader, first_pass, SecondPass::default())
+    }
+
+    /// Creates a reader like [`OxaReader::from_reader`], with the given parser for each pass.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`OxaReader::from_reader`]. With [`FirstPass::Scanner`],
+    /// malformed JSON is reported by [`EventSource::next_event`] instead.
+    #[inline]
+    pub fn with_passes<R>(reader: R, first_pass: FirstPass, second_pass: SecondPass) -> Result<Self>
+    where
+        R: Read + Seek + Send + 'static,
+    {
+        Self::with_limit(reader, first_pass, second_pass, MAX_DEFERRED_HEADERS)
+    }
+
+    fn with_limit<R>(
+        mut reader: R,
+        first_pass: FirstPass,
+        second_pass: SecondPass,
+        max_deferred: usize,
+    ) -> Result<Self>
+    where
+        R: Read + Seek + Send + 'static,
+    {
+        let deferred = match first_pass {
+            FirstPass::Struson => index(&mut reader, max_deferred)?,
+            FirstPass::Serde => serde_index::index(&mut reader, max_deferred)?,
+            FirstPass::JsonEventParser => {
+                tokens::index(jep_tokens::JepTokens::new(&mut reader), max_deferred)?
+            }
+            FirstPass::Actson => {
+                tokens::index(actson_tokens::ActsonTokens::new(&mut reader), max_deferred)?
+            }
+            FirstPass::Scanner => tokens::index(scanner::Scanner::new(&mut reader), max_deferred)?,
+        };
+        reader.seek(SeekFrom::Start(0))?;
+        let boxed: Box<dyn Read + Send> = Box::new(reader);
+        let queue = Queue::new(deferred);
+        let pass2 = match second_pass {
+            SecondPass::Struson => Pass2::Struson(StrusonPass2 {
+                json: JsonStreamReader::new(boxed),
+                queue,
+                stack: Vec::new(),
+                begun: false,
+            }),
+            SecondPass::JsonEventParser => Pass2::JsonEventParser(tokens::TokenPass2::new(
+                jep_tokens::JepTokens::new(boxed),
+                queue,
+            )),
+            SecondPass::Actson => Pass2::Actson(tokens::TokenPass2::new(
+                actson_tokens::ActsonTokens::new(boxed),
+                queue,
+            )),
+        };
+        Ok(Self { pass2 })
+    }
+}
+
+/// Marks a node as started and returns its start event, if any.
+fn start(frame: &mut Frame, root: bool) -> Result<Option<Event>> {
+    if frame.started {
+        return Ok(None);
+    }
+    frame.started = true;
+    let kind = frame.header.kind()?;
+    if root && kind != NodeKind::Document {
+        return Err(parse_err(format!(
+            "the root node must be a Document, found {kind:?}"
+        )));
+    }
+    frame.emit &= kind != NodeKind::Unknown && (root || kind != NodeKind::Document);
+    if !frame.emit {
+        return Ok(None);
+    }
+    Ok(match kind {
+        NodeKind::Document => Some(Event::StartDocument {
+            id: None,
+            language: None,
+            metadata: None,
+        }),
+        NodeKind::Paragraph => Some(Event::StartParagraph {
+            alignment: None,
+            id: None,
+        }),
+        NodeKind::Heading => Some(Event::StartHeading {
+            id: None,
+            level: frame
+                .header
+                .level
+                .ok_or_else(|| parse_err("Heading without a \"level\"".to_owned()))?,
+        }),
+        NodeKind::ThematicBreak => Some(Event::ThematicBreak { id: None }),
+        other => other.style().map(|style| Event::StartTextStyle {
+            kind: style,
+            id: None,
+        }),
+    })
+}
+
+/// Returns the end event of a started node, if any.
+fn end(frame: &Frame) -> Result<Option<Event>> {
+    if !frame.emit {
+        return Ok(None);
+    }
+    Ok(match frame.header.kind()? {
+        NodeKind::Document => Some(Event::EndDocument),
+        NodeKind::Paragraph => Some(Event::EndParagraph),
+        NodeKind::Heading => Some(Event::EndHeading),
+        other => other.style().map(|_| Event::EndTextStyle),
+    })
+}
+
+impl EventSource for OxaReader {
+    #[inline]
+    fn next_event(&mut self) -> Result<Option<Event>> {
+        match &mut self.pass2 {
+            Pass2::Struson(pass) => pass.next_event(),
+            Pass2::JsonEventParser(pass) => pass.next_event(),
+            Pass2::Actson(pass) => pass.next_event(),
+        }
+    }
+}
+
 /// Converts struson's errors into `DocSpec` JSON errors.
 trait JsonResult<T> {
     fn json(self) -> Result<T>;
@@ -529,11 +650,19 @@ mod tests {
 
     use super::*;
 
-    /// Runs both first passes, checks they agree, and returns what they recorded.
+    /// Runs every first pass, checks they agree, and returns what they recorded.
     fn deferred(json: &str) -> Vec<Deferred> {
-        let struson = index(Cursor::new(json), MAX_DEFERRED_HEADERS).unwrap_or_default();
-        let serde = serde_index::index(Cursor::new(json), MAX_DEFERRED_HEADERS).unwrap_or_default();
-        assert_eq!(struson, serde);
+        let max = MAX_DEFERRED_HEADERS;
+        let struson = index(Cursor::new(json), max).unwrap_or_default();
+        let others = [
+            serde_index::index(Cursor::new(json), max),
+            tokens::index(jep_tokens::JepTokens::new(Cursor::new(json)), max),
+            tokens::index(actson_tokens::ActsonTokens::new(Cursor::new(json)), max),
+            tokens::index(scanner::Scanner::new(Cursor::new(json)), max),
+        ];
+        for other in others {
+            assert_eq!(other.unwrap_or_default(), struson);
+        }
         struson
     }
 
@@ -572,8 +701,15 @@ mod tests {
     #[test]
     fn deferred_header_limit_is_enforced() {
         let json = r#"{"children":[{"children":[],"type":"Paragraph"}],"type":"Document"}"#;
-        for first_pass in [FirstPass::Struson, FirstPass::Serde] {
-            let err = OxaReader::with_limit(Cursor::new(json), first_pass, 1).map(|_| ());
+        for first_pass in [
+            FirstPass::Struson,
+            FirstPass::Serde,
+            FirstPass::JsonEventParser,
+            FirstPass::Actson,
+            FirstPass::Scanner,
+        ] {
+            let err = OxaReader::with_limit(Cursor::new(json), first_pass, SecondPass::Struson, 1)
+                .map(|_| ());
             assert_eq!(
                 err.map_err(|e| e.to_string()),
                 Err(

@@ -14,6 +14,9 @@ publish = false
 
 [dependencies]
 docspec-core = { workspace = true }
+actson = "2.1"
+json-event-parser = "0.3"
+memchr = "2"
 serde = "1"
 serde_json = "1"
 struson = "0.7"
