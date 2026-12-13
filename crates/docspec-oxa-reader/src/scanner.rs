@@ -13,7 +13,7 @@ use memchr::memchr2;
 use super::tokens::{Token, Tokens};
 
 /// How many bytes each read asks for.
-const CHUNK: usize = 64 * 1024;
+const CHUNK: usize = 8 * 1024;
 
 /// Strings and numbers longer than this come back empty.
 ///
@@ -63,7 +63,10 @@ where
         self.end = self.end.saturating_sub(keep);
         let want = self.end.saturating_add(self.chunk);
         if self.buf.len() < want {
-            self.buf.resize(want, 0);
+            // Sized once with room for a kept partial token, so the buffer never doubles.
+            let size = want.max(self.chunk.saturating_add(MAX_KEPT).saturating_add(2));
+            self.buf.reserve_exact(size.saturating_sub(self.buf.len()));
+            self.buf.resize(size, 0);
         }
         let read = self
             .buf
