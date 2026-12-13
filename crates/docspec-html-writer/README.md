@@ -4,7 +4,7 @@
 
 HTML, written as it flows. `docspec-html-writer` turns a stream of DocSpec events into
 HTML5 without ever assembling the document in memory. Paragraphs become `<p>`, headings
-become `<h1>`–`<h6>`, text is escaped as it passes, and nothing accumulates — streaming, like the rest of DocSpec.
+become `<h1>`–`<h6>`, thematic breaks become `<hr>`, text is escaped as it passes, and nothing accumulates — streaming, like the rest of DocSpec.
 (See the [Manifesto](https://github.com/docspec/docspec/blob/main/MANIFESTO.md) for why.)
 
 ## Add it
@@ -48,7 +48,7 @@ rather than hand-writing events.
 ## What it handles today
 
 Handled: `StartDocument`, `EndDocument`, `StartParagraph`, `EndParagraph`,
-`StartHeading`, `EndHeading`, and `Text` while a paragraph or heading is open. Text is
+`StartHeading`, `EndHeading`, `ThematicBreak` (as `<hr>`, between blocks), and `Text` while a paragraph or heading is open. Text is
 escaped for `&`, `<`, and `>`. Heading levels 1–6 become `<h1>`–`<h6>`; HTML has no
 deeper heading, so any other level becomes `<p>` and keeps its text.
 
@@ -56,8 +56,7 @@ Silently ignored: `StartBlockQuote`/`EndBlockQuote`, `StartCaption`/`EndCaption`
 definition-list event, `StartFootnote`/`EndFootnote`/`FootnoteRef`,
 `StartLink`/`EndLink`, both list-item pairs,
 `StartPreformatted`/`EndPreformatted`, every table event,
-`StartTextStyle`/`EndTextStyle`, `Image`, `LineBreak`, `SoftBreak`, and
-`ThematicBreak`. `Text` outside a paragraph or heading is also ignored. An open
+`StartTextStyle`/`EndTextStyle`, `Image`, `LineBreak`, and `SoftBreak`. `Text` outside a paragraph or heading is also ignored. An open
 paragraph or heading is closed automatically on `EndDocument`.
 
 ## Related

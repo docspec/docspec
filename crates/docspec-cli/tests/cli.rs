@@ -623,6 +623,16 @@ mod tests {
     }
 
     #[test]
+    fn markdown_rule_becomes_hr_in_html() {
+        docspec_cmd()
+            .args(["convert", "--from", "markdown", "--to", "html"])
+            .write_stdin("a\n\n---\n\nb")
+            .assert()
+            .success()
+            .stdout("<html><body><p>a</p><hr><p>b</p></body></html>\n");
+    }
+
+    #[test]
     fn markdown_heading_becomes_h1_in_html() {
         docspec_cmd()
             .args(["convert", "--from", "markdown", "--to", "html"])

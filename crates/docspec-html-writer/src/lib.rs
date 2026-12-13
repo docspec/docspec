@@ -2,11 +2,11 @@
 
 //! Streaming HTML5 writer for `DocSpec` events.
 //!
-//! **Experimental.** This writer emits paragraphs, headings and their text, and
-//! nothing else. Heading levels 1–6 become `<h1>`–`<h6>`; HTML has no deeper level,
-//! so any other level becomes `<p>` and keeps its text. Lists, tables, links, images,
-//! text styles, block quotes, preformatted blocks and breaks are all silently
-//! dropped, as is any `Text` event that arrives outside a paragraph or heading. Do
+//! **Experimental.** This writer emits paragraphs, headings, thematic breaks and
+//! text, and nothing else. Heading levels 1–6 become `<h1>`–`<h6>`; HTML has no
+//! deeper level, so any other level becomes `<p>` and keeps its text. A thematic
+//! break becomes `<hr>`. Lists, tables, links, images, text styles, block quotes,
+//! preformatted blocks, line breaks and soft breaks are all silently dropped, as is any `Text` event that arrives outside a paragraph or heading. Do
 //! not rely on this writer where fidelity matters.
 
 use docspec_core::{Event, EventSink, Result};
@@ -23,6 +23,7 @@ const HEADINGS: [LocalName; 6] = [
     local_name!("h5"),
     local_name!("h6"),
 ];
+const HR: LocalName = local_name!("hr");
 const HTML: LocalName = local_name!("html");
 const P: LocalName = local_name!("p");
 
@@ -132,12 +133,20 @@ impl<W: Write> EventSink for HtmlWriter<W> {
                     self.open_block = None;
                 }
             }
+            Event::ThematicBreak { .. } => {
+                if self.started && !self.finished && self.open_block.is_none() {
+                    // Close it too: the serializer drops all output after an unclosed void element.
+                    self.open(HR)?;
+                    self.close(HR)?;
+                }
+            }
             Event::Text { content } if self.open_block.is_some() => {
                 self.serializer.write_text(&content)?;
             }
             _ => {
-                // Every other event (lists, tables, links, images, text styles, breaks,
-                // and Text outside a paragraph or heading) is dropped; see the crate docs.
+                // Every other event (lists, tables, links, images, text styles, line and
+                // soft breaks, and Text outside a paragraph or heading) is dropped; see the
+                // crate docs.
             }
         }
         Ok(())
@@ -277,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn thematic_break_is_ignored() {
+    fn heading_paragraph_and_break() {
         assert_output(
             [
                 Event::StartDocument {
@@ -298,7 +307,7 @@ mod tests {
                 Event::ThematicBreak { id: None },
                 Event::EndDocument,
             ],
-            "<html><body><h1></h1><p>x</p></body></html>",
+            "<html><body><h1></h1><p>x</p><hr></body></html>",
         );
     }
 
@@ -492,6 +501,69 @@ mod tests {
     fn heading_after_end_document_is_ignored() {
         let mut events = doc([]);
         events.extend(heading(1, "late"));
+        assert_output(events, "<html><body></body></html>");
+    }
+
+    #[test]
+    fn thematic_break_alone() {
+        assert_output(
+            doc([Event::ThematicBreak { id: None }]),
+            "<html><body><hr></body></html>",
+        );
+    }
+
+    #[test]
+    fn output_continues_after_thematic_break() {
+        assert_output(
+            doc([
+                Event::StartParagraph {
+                    alignment: None,
+                    id: None,
+                },
+                Event::Text {
+                    content: "a".to_string(),
+                },
+                Event::EndParagraph,
+                Event::ThematicBreak { id: None },
+                Event::StartParagraph {
+                    alignment: None,
+                    id: None,
+                },
+                Event::Text {
+                    content: "b".to_string(),
+                },
+                Event::EndParagraph,
+            ]),
+            "<html><body><p>a</p><hr><p>b</p></body></html>",
+        );
+    }
+
+    #[test]
+    fn thematic_break_inside_block_is_ignored() {
+        assert_output(
+            doc([
+                Event::StartParagraph {
+                    alignment: None,
+                    id: None,
+                },
+                Event::Text {
+                    content: "a".to_string(),
+                },
+                Event::ThematicBreak { id: None },
+                Event::Text {
+                    content: "b".to_string(),
+                },
+                Event::EndParagraph,
+            ]),
+            "<html><body><p>ab</p></body></html>",
+        );
+    }
+
+    #[test]
+    fn thematic_break_outside_document_is_ignored() {
+        let mut events = vec![Event::ThematicBreak { id: None }];
+        events.extend(doc([]));
+        events.push(Event::ThematicBreak { id: None });
         assert_output(events, "<html><body></body></html>");
     }
 
