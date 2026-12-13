@@ -7,7 +7,7 @@
 //!
 //! # Scope
 //!
-//! Only paragraphs, headings, and links are read for now.
+//! Only paragraphs, headings, links, and lists are read for now.
 //!
 //! **In scope**: paragraphs (`<text:p>`), headings (`<text:h>`, with the level
 //! from `text:outline-level`, 1 when absent), their text, spans
@@ -15,14 +15,18 @@
 //! (`<text:a>`, with the target from `xlink:href` and the title from
 //! `office:title`; one without a target, or inside another link, is
 //! transparent), repeated spaces (`<text:s>`), tabs (`<text:tab>`, emitted as
-//! a `Text` event whose content is `"\t"`), and line breaks
-//! (`<text:line-break>`).
-//! Emits: `StartDocument`, `StartParagraph`, `StartHeading`, `StartLink`,
-//! `Text`, `LineBreak`, `EndLink`, `EndParagraph`, `EndHeading`,
-//! `EndDocument`.
+//! a `Text` event whose content is `"\t"`), line breaks
+//! (`<text:line-break>`), and list items (`<text:list-item>`, nested by
+//! `<text:list>`; the paragraphs and headings inside stay inside the item).
+//! Emits: `StartDocument`, `StartParagraph`, `StartHeading`,
+//! `StartUnorderedListItem`, `StartLink`, `Text`, `LineBreak`, `EndLink`,
+//! `EndParagraph`, `EndHeading`, `EndUnorderedListItem`, `EndDocument`.
 //!
-//! Paragraphs and headings inside lists, table cells, and sections come out
-//! flat, as if they were at the top level.
+//! Every list item is read as a bullet (`ListStyleType::Disc`); numbered
+//! lists come out as bullets too. List headers (`<text:list-header>`) are not
+//! items: their paragraphs come out as if outside it. Paragraphs and headings
+//! inside table cells and sections come out flat, as if they were at the top
+//! level.
 //!
 //! **Out of scope (silently dropped)**:
 //! - Every other element inside a paragraph or heading, with its subtree:
@@ -30,7 +34,8 @@
 //! - Paragraphs styled to look like headings (a `<text:p>` with a heading
 //!   style) — emitted as paragraphs
 //! - Tracked changes (`<text:tracked-changes>`) — accept-changes semantics
-//! - Styles, alignment, link target frames, and document metadata
+//! - Styles, alignment, link target frames, list numbering and start
+//!   values, and document metadata
 //! - Flat ODT (`.fodt`) and encrypted documents
 //!
 //! Whitespace is emitted as written; ODF whitespace collapsing is not applied.
@@ -64,9 +69,9 @@ use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::Path;
 
 pub use docspec_core::EventSource;
-use docspec_core::{Error, Event, Result};
+use docspec_core::{Error, Event, ListStyleType, Result};
 use docspec_zip::{open_archive, read_optional_entry, StreamingArchive};
-use quick_xml::events::{BytesStart, Event as XmlEvent};
+use quick_xml::events::{BytesEnd, BytesStart, Event as XmlEvent};
 
 /// The archive entry holding the document body.
 const CONTENT_ENTRY: &str = "content.xml";
@@ -78,6 +83,8 @@ const CONTEXT: &str = "malformed content.xml";
 const A: &[u8] = b"a";
 const H: &[u8] = b"h";
 const LINE_BREAK: &[u8] = b"line-break";
+const LIST: &[u8] = b"list";
+const LIST_ITEM: &[u8] = b"list-item";
 const P: &[u8] = b"p";
 const S: &[u8] = b"s";
 const SPAN: &[u8] = b"span";
@@ -121,6 +128,10 @@ pub struct OdtReader {
     /// The open link, if any, holding how many `<text:a>` are open inside it.
     /// Links never nest, so those inner anchors are transparent.
     link: Option<usize>,
+    /// `<text:list>` elements open; an item's level is this minus one.
+    list_depth: u32,
+    /// List items emitted and not yet closed.
+    open_items: u32,
     /// Nesting depth inside a subtree that is being dropped; 0 when not skipping.
     skip_depth: usize,
     /// Elements opened and not yet closed; nonzero at EOF means a cut-off file.
@@ -196,6 +207,8 @@ impl OdtReader {
             phase: Phase::NotStarted,
             block: None,
             link: None,
+            list_depth: 0,
+            open_items: 0,
             skip_depth: 0,
             open_elements: 0,
             saw_root: false,
@@ -245,7 +258,7 @@ impl OdtReader {
             }
             let event = match token {
                 XmlEvent::Eof => {
-                    if self.open_elements > 0 || !self.saw_root {
+                    if self.open_elements > 0 || self.open_items > 0 || !self.saw_root {
                         return Err(malformed("unexpected end of file"));
                     }
                     self.phase = Phase::Finished;
@@ -261,28 +274,7 @@ impl OdtReader {
                 }
                 _ if self.skip_depth > 0 => None,
                 XmlEvent::Start(start) => self.start_element(&start)?,
-                XmlEvent::End(end) => match (self.block, end.local_name().as_ref()) {
-                    (Some(_), A) if self.link == Some(0) => {
-                        self.link = None;
-                        Some(Event::EndLink)
-                    }
-                    (Some(_), A) if self.link.is_some() => {
-                        self.link = self.link.map(|inner| inner.saturating_sub(1));
-                        None
-                    }
-                    (Some(_), P | H) if self.link.is_some() => {
-                        return Err(malformed("link not closed before its block ends"));
-                    }
-                    (Some(Block::Paragraph), P) => {
-                        self.block = None;
-                        Some(Event::EndParagraph)
-                    }
-                    (Some(Block::Heading), H) => {
-                        self.block = None;
-                        Some(Event::EndHeading)
-                    }
-                    _ => None,
-                },
+                XmlEvent::End(end) => self.end_element(&end)?,
                 // shortcut: ODF whitespace collapsing is not applied, upgrade when a real
                 // file shows doubled spaces.
                 XmlEvent::Text(raw) if self.block.is_some() => {
@@ -302,6 +294,43 @@ impl OdtReader {
         }
     }
 
+    /// The event for an element that closes outside a dropped subtree, if any.
+    fn end_element(&mut self, end: &BytesEnd<'_>) -> Result<Option<Event>> {
+        Ok(match (self.block, end.local_name().as_ref()) {
+            (Some(_), A) if self.link == Some(0) => {
+                self.link = None;
+                Some(Event::EndLink)
+            }
+            (Some(_), A) if self.link.is_some() => {
+                self.link = self.link.map(|inner| inner.saturating_sub(1));
+                None
+            }
+            (Some(_), P | H) if self.link.is_some() => {
+                return Err(malformed("link not closed before its block ends"));
+            }
+            (Some(Block::Paragraph), P) => {
+                self.block = None;
+                Some(Event::EndParagraph)
+            }
+            (Some(Block::Heading), H) => {
+                self.block = None;
+                Some(Event::EndHeading)
+            }
+            (Some(_), LIST_ITEM) => {
+                return Err(malformed("list item closed before its block ends"));
+            }
+            (None, LIST) => {
+                self.list_depth = self.list_depth.saturating_sub(1);
+                None
+            }
+            (None, LIST_ITEM) if self.open_items > 0 => {
+                self.open_items = self.open_items.saturating_sub(1);
+                Some(Event::EndUnorderedListItem)
+            }
+            _ => None,
+        })
+    }
+
     /// The event for an element that opens outside a dropped subtree, if any.
     fn start_element(&mut self, start: &BytesStart<'_>) -> Result<Option<Event>> {
         Ok(match (self.block.is_some(), start.local_name().as_ref()) {
@@ -318,6 +347,19 @@ impl OdtReader {
                     .map_or(1, NonZeroU8::get);
                 self.block = Some(Block::Heading);
                 Some(Event::StartHeading { id: None, level })
+            }
+            (false, LIST) => {
+                self.list_depth = self.list_depth.saturating_add(1);
+                None
+            }
+            // shortcut: every list is read as bullets, upgrade by resolving its list style.
+            (false, LIST_ITEM) => {
+                self.open_items = self.open_items.saturating_add(1);
+                Some(Event::StartUnorderedListItem {
+                    id: None,
+                    level: self.list_depth.saturating_sub(1),
+                    style_type: ListStyleType::Disc,
+                })
             }
             (false, TRACKED_CHANGES) => {
                 self.skip_depth = 1;

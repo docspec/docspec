@@ -917,6 +917,23 @@ mod tests {
     }
 
     #[test]
+    fn odt_list_becomes_blocknote_bullet_list() {
+        let bytes = synth_odt(concat!(
+            "<office:text><text:list><text:list-item><text:p>a</text:p></text:list-item>",
+            "<text:list-item><text:p>b</text:p></text:list-item></text:list></office:text>"
+        ));
+        let input = markdown_tempfile(&bytes, ".odt");
+
+        docspec_cmd()
+            .arg("convert")
+            .arg(input.path())
+            .args(["--to", "blocknote"])
+            .assert()
+            .success()
+            .stdout(concat!(r#"[{"type":"bulletListItem","content":[{"type":"text","text":"a","styles":{}}],"children":[]},{"type":"bulletListItem","content":[{"type":"text","text":"b","styles":{}}],"children":[]}]"#, "\n"));
+    }
+
+    #[test]
     fn convert_docx_stdin_to_blocknote_stdout() {
         let doc_xml = r#"<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>hello</w:t></w:r></w:p></w:body></w:document>"#;
         let bytes = synth_docx(SIMPLE_RELS, doc_xml);

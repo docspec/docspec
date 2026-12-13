@@ -37,7 +37,7 @@ pub enum AnyReader {
     /// DOCX reader from [`docspec_docx_reader`].
     #[cfg(feature = "docx")]
     Docx(DocxReader),
-    /// ODT reader from [`docspec_odt_reader`]; reads paragraphs, headings, and links.
+    /// ODT reader from [`docspec_odt_reader`]; reads paragraphs, headings, links, and bullet lists.
     #[cfg(feature = "odt")]
     Odt(OdtReader),
 }
