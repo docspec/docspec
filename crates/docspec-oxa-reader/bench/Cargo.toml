@@ -1,0 +1,15 @@
+# Benchmark harness for the oxa reader prototype. Not a workspace member.
+[package]
+name = "oxa-reader-bench"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+docspec-core = { path = "../../docspec-core" }
+docspec-oxa-reader = { path = ".." }
+serde = "1"
+serde_json = "1"
+struson = "0.7"
+
+[workspace]
