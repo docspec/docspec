@@ -665,4 +665,23 @@ mod tests {
             }]))
         );
     }
+
+    #[test]
+    fn subscript_text_becomes_subscript() {
+        let v = run(vec![
+            start_document(),
+            start_paragraph(),
+            style(TextStyleKind::Subscript),
+            text("x"),
+            Event::EndTextStyle,
+            end_para(),
+            end_doc(),
+        ]);
+        assert_eq!(
+            v,
+            para(&json!([
+                {"type": "Subscript", "children": [{"type": "Text", "value": "x"}]}
+            ]))
+        );
+    }
 }
