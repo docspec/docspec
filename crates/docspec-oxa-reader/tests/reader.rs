@@ -7,21 +7,37 @@ mod tests {
     use std::io::Cursor;
 
     use docspec_core::{Event, TextStyleKind};
-    use docspec_oxa_reader::OxaReader;
+    use docspec_oxa_reader::{FirstPass, OxaReader};
     use docspec_oxa_writer::OxaWriter;
     use docspec_test_utils::builders::{start_document, start_paragraph, text};
     use docspec_test_utils::{collect_events, drive, try_collect_events};
     use serde_json::Value;
 
-    fn read(json: &str) -> Vec<Event> {
-        let mut reader = OxaReader::from_reader(Cursor::new(json.to_owned())).unwrap();
-        collect_events(&mut reader)
+    fn read_with(json: &str, first_pass: FirstPass) -> docspec_core::Result<Vec<Event>> {
+        let mut reader = OxaReader::with_first_pass(Cursor::new(json.to_owned()), first_pass)?;
+        try_collect_events(&mut reader)
     }
 
+    /// Reads with both first passes, checks they agree, and returns the events.
+    fn read(json: &str) -> Vec<Event> {
+        let struson = read_with(json, FirstPass::Struson).unwrap();
+        assert_eq!(read_with(json, FirstPass::Serde).unwrap(), struson);
+        let mut reader = OxaReader::from_reader(Cursor::new(json.to_owned())).unwrap();
+        assert_eq!(collect_events(&mut reader), struson);
+        struson
+    }
+
+    /// Returns the error of each first pass: (struson, serde).
+    fn read_errs(json: &str) -> (String, String) {
+        let err = |first_pass| read_with(json, first_pass).unwrap_err().to_string();
+        (err(FirstPass::Struson), err(FirstPass::Serde))
+    }
+
+    /// Returns the error both first passes agree on.
     fn read_err(json: &str) -> String {
-        let result = OxaReader::from_reader(Cursor::new(json.to_owned()))
-            .and_then(|mut reader| try_collect_events(&mut reader));
-        result.unwrap_err().to_string()
+        let (struson, serde) = read_errs(json);
+        assert_eq!(serde, struson);
+        struson
     }
 
     fn heading(level: u8) -> Event {
@@ -180,7 +196,7 @@ mod tests {
     #[test]
     fn unknown_keys_and_non_object_children_are_skipped() {
         let json = r#"{"version":"0.2","type":"Document","data":{"type":"Heading"},"children":[
-            1, "s", null,
+            1, -1, 1.5, true, "s", null, [1, {"type":"Paragraph"}],
             {"type":"Paragraph","id":"p1","children":[{"type":"Text","value":"x","extra":[1,{"a":2}]}]}
         ]}"#;
         assert_eq!(
@@ -241,16 +257,18 @@ mod tests {
     #[test]
     fn malformed_json_is_rejected() {
         assert_eq!(
-            read_err(r#"{"type":"Document","children":[}"#),
-            "JSON error: syntax error: JSON syntax error UnexpectedClosingBracket at path '$.children[0]', line 0, column 31 (data pos 31)"
+            read_errs(r#"{"type":"Document","children":[}"#),
+            ("JSON error: syntax error: JSON syntax error UnexpectedClosingBracket at path '$.children[0]', line 0, column 31 (data pos 31)".to_owned(),
+             "JSON error: expected value at line 1 column 32".to_owned())
         );
     }
 
     #[test]
     fn trailing_data_is_rejected() {
         assert_eq!(
-            read_err(r#"{"type":"Document"} x"#),
-            "JSON error: syntax error: JSON syntax error TrailingData at path '$', line 0, column 20 (data pos 20)"
+            read_errs(r#"{"type":"Document"} x"#),
+            ("JSON error: syntax error: JSON syntax error TrailingData at path '$', line 0, column 20 (data pos 20)".to_owned(),
+             "JSON error: trailing characters at line 1 column 21".to_owned())
         );
     }
 
@@ -265,8 +283,31 @@ mod tests {
     #[test]
     fn root_must_be_an_object() {
         assert_eq!(
-            read_err("[]"),
-            "JSON error: expected JSON value type Object but got Array at path '$', line 0, column 0 (data pos 0)"
+            read_errs("[]"),
+            ("JSON error: expected JSON value type Object but got Array at path '$', line 0, column 0 (data pos 0)".to_owned(),
+             "JSON error: invalid type: sequence, expected an oxa.dev node object at line 1 column 1".to_owned())
+        );
+    }
+
+    #[test]
+    fn type_must_be_a_string() {
+        assert_eq!(
+            read_errs(r#"{"type":1}"#),
+            (
+                "JSON error: expected JSON value type String but got Number at path '$.type', line 0, column 8 (data pos 8)".to_owned(),
+                "JSON error: invalid type: integer `1`, expected a node type string at line 1 column 10".to_owned()
+            )
+        );
+    }
+
+    #[test]
+    fn children_must_be_an_array() {
+        assert_eq!(
+            read_errs(r#"{"type":"Document","children":1}"#),
+            (
+                "JSON error: expected JSON value type Array but got Number at path '$.children', line 0, column 30 (data pos 30)".to_owned(),
+                "JSON error: invalid type: integer `1`, expected a children array at line 1 column 32".to_owned()
+            )
         );
     }
 
@@ -313,10 +354,10 @@ mod tests {
         // Each node is two levels (object and array), so the 64th Strong hits the limit.
         let path = ".children[0]".repeat(64);
         assert_eq!(
-            read_err(&json),
-            format!(
+            read_errs(&json),
+            (format!(
                 "JSON error: maximum nesting depth 128 exceeded at path '${path}', line 0, column 1858 (data pos 1858)"
-            )
+            ), "JSON error: recursion limit exceeded at line 1 column 1858".to_owned())
         );
     }
 }

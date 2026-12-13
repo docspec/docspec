@@ -52,6 +52,22 @@ use std::io::{Read, Seek, SeekFrom};
 use docspec_core::{Error, Event, EventSource, Result, TextStyleKind};
 use struson::reader::{JsonReader, JsonStreamReader, ReaderError, ValueType};
 
+mod serde_index;
+
+/// Which JSON parser runs the first pass.
+///
+/// Both record the same headers; they differ in speed and in the wording of
+/// JSON syntax errors. The second pass always uses struson.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FirstPass {
+    /// struson's pull reader, the same parser as the second pass.
+    #[default]
+    Struson,
+    /// `serde_json`, with visitors that only look at node keys.
+    Serde,
+}
+
 /// The most headers the first pass records before it rejects the input.
 ///
 /// Each header takes about 16 bytes, so this bounds the list to roughly 16 MB.
@@ -298,14 +314,30 @@ impl OxaReader {
     where
         R: Read + Seek + Send + 'static,
     {
-        Self::with_limit(reader, MAX_DEFERRED_HEADERS)
+        Self::with_first_pass(reader, FirstPass::default())
     }
 
-    fn with_limit<R>(mut reader: R, max_deferred: usize) -> Result<Self>
+    /// Creates a reader like [`OxaReader::from_reader`], with the given first-pass parser.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`OxaReader::from_reader`].
+    #[inline]
+    pub fn with_first_pass<R>(reader: R, first_pass: FirstPass) -> Result<Self>
     where
         R: Read + Seek + Send + 'static,
     {
-        let deferred = index(&mut reader, max_deferred)?;
+        Self::with_limit(reader, first_pass, MAX_DEFERRED_HEADERS)
+    }
+
+    fn with_limit<R>(mut reader: R, first_pass: FirstPass, max_deferred: usize) -> Result<Self>
+    where
+        R: Read + Seek + Send + 'static,
+    {
+        let deferred = match first_pass {
+            FirstPass::Struson => index(&mut reader, max_deferred)?,
+            FirstPass::Serde => serde_index::index(&mut reader, max_deferred)?,
+        };
         reader.seek(SeekFrom::Start(0))?;
         let boxed: Box<dyn Read + Send> = Box::new(reader);
         Ok(Self {
@@ -497,8 +529,12 @@ mod tests {
 
     use super::*;
 
+    /// Runs both first passes, checks they agree, and returns what they recorded.
     fn deferred(json: &str) -> Vec<Deferred> {
-        index(Cursor::new(json), MAX_DEFERRED_HEADERS).unwrap_or_default()
+        let struson = index(Cursor::new(json), MAX_DEFERRED_HEADERS).unwrap_or_default();
+        let serde = serde_index::index(Cursor::new(json), MAX_DEFERRED_HEADERS).unwrap_or_default();
+        assert_eq!(struson, serde);
+        struson
     }
 
     #[test]
@@ -536,12 +572,15 @@ mod tests {
     #[test]
     fn deferred_header_limit_is_enforced() {
         let json = r#"{"children":[{"children":[],"type":"Paragraph"}],"type":"Document"}"#;
-        let err = OxaReader::with_limit(Cursor::new(json), 1).map(|_| ());
-        assert_eq!(
-            err.map_err(|e| e.to_string()),
-            Err(
-                "parse error: more than 1 nodes have their \"type\" after their content".to_owned()
-            )
-        );
+        for first_pass in [FirstPass::Struson, FirstPass::Serde] {
+            let err = OxaReader::with_limit(Cursor::new(json), first_pass, 1).map(|_| ());
+            assert_eq!(
+                err.map_err(|e| e.to_string()),
+                Err(
+                    "parse error: more than 1 nodes have their \"type\" after their content"
+                        .to_owned()
+                )
+            );
+        }
     }
 }

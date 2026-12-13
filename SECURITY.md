@@ -60,7 +60,7 @@ Limits exist where a document can make the process grow without bound. Every row
 | --- | --- | --- | --- |
 | DOCX list nesting level | clamped to 8 | `docspec-docx-reader` (`MAX_LIST_LEVEL`) | deeper levels are flattened to level 8, not rejected |
 | Inline style nesting depth | 32 | `docspec-core` (`MAX_STYLE_DEPTH`), used by `docspec-markdown-reader` (Markdown inline styles and the HTML translator) | opens beyond the depth are ignored, not rejected |
-| oxa.dev JSON nesting depth | 128 | `docspec-oxa-reader` (struson's default `max_nesting_depth`) | rejected with a JSON error |
+| oxa.dev JSON nesting depth | 128 | `docspec-oxa-reader` (struson's default `max_nesting_depth`, and serde_json's recursion limit when `FirstPass::Serde` is used) | rejected with a JSON error |
 | oxa.dev nodes with `type` after their content | 1,000,000 | `docspec-oxa-reader` (`MAX_DEFERRED_HEADERS`) | rejected with a parse error |
 
 All bound a stack or a list. None returns a dedicated HTTP status or CLI exit code; DOCX list levels are clamped and excess inline-style opens are ignored.

@@ -14,12 +14,13 @@ publish = false
 
 [dependencies]
 docspec-core = { workspace = true }
+serde = "1"
+serde_json = "1"
 struson = "0.7"
 
 [dev-dependencies]
 docspec-oxa-writer = { workspace = true }
 docspec-test-utils = { workspace = true }
-serde_json = "1"
 
 [lints]
 workspace = true

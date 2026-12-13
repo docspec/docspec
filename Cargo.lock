@@ -934,6 +934,7 @@ dependencies = [
  "docspec-core",
  "docspec-oxa-writer",
  "docspec-test-utils",
+ "serde",
  "serde_json",
  "struson",
 ]
