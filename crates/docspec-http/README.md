@@ -9,7 +9,7 @@ Send markdown (`Content-Type: text/markdown`), HTML (`Content-Type: text/html`),
 > **Only BlockNote output is production-ready.** `text/html`, `application/vnd.oxa+json` and `application/vnd.pandoc.native` are **experimental**: the server returns `200` while silently dropping structure those writers cannot express.
 >
 > - `text/html` — paragraphs, headings and thematic breaks, text only; lists, tables, links and images are dropped
-> - `application/vnd.oxa+json` — paragraphs, headings, thematic breaks, bold and italic only; same omissions
+> - `application/vnd.oxa+json` — paragraphs, headings, thematic breaks, bold, italic and subscript only; same omissions
 > - `application/vnd.pandoc.native` — paragraphs, headings, styles and code; lists, tables, links and images are dropped
 >
 > HTML **input** is likewise paragraph-only: the reader parses `<p>` elements and their text, and drops all other structure.
