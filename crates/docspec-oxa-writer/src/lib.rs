@@ -5,9 +5,9 @@
 //! `DocSpec` event streams into `oxa.dev` JSON format.
 //!
 //! **Experimental.** This writer emits paragraphs, headings, thematic breaks and their
-//! text, and nothing else. Bold, italic and subscript text become `Strong`, `Emphasis`
-//! and `Subscript`. Lists, tables, links, images and other text styles are silently
-//! dropped. Do not rely on it where fidelity matters.
+//! text, and nothing else. Bold, italic, subscript and superscript text become `Strong`,
+//! `Emphasis`, `Subscript` and `Superscript`. Lists, tables, links, images and other text
+//! styles are silently dropped. Do not rely on it where fidelity matters.
 //!
 //! # Design
 //!
@@ -21,8 +21,8 @@
 //! - `StartHeading` / `EndHeading` — heading blocks, levels above 6 clamped to 6
 //! - `ThematicBreak` — section separator between blocks
 //! - `StartTextStyle` / `EndTextStyle` — `Bold` becomes `Strong`; `Italic` becomes
-//!   `Emphasis`; `Subscript` becomes `Subscript`; other kinds are transparent and keep
-//!   their text
+//!   `Emphasis`; `Subscript` becomes `Subscript`; `Superscript` becomes `Superscript`;
+//!   other kinds are transparent and keep their text
 //! - `Text` — inline text content
 //!
 //! # Example
@@ -64,8 +64,8 @@ use docspec_json::{JsonEmitter, StrusonBackend};
 /// - `StartParagraph` / `EndParagraph`
 /// - `StartHeading` / `EndHeading`
 /// - `ThematicBreak`
-/// - `StartTextStyle` / `EndTextStyle` (`Bold`, `Italic` and `Subscript` only; other kinds
-///   keep their text)
+/// - `StartTextStyle` / `EndTextStyle` (`Bold`, `Italic`, `Subscript` and `Superscript` only;
+///   other kinds keep their text)
 /// - `Text`
 ///
 /// All other events are silently ignored (no error, no panic).
@@ -83,6 +83,7 @@ fn oxa_style(kind: &TextStyleKind) -> Option<&'static str> {
         TextStyleKind::Bold => Some("Strong"),
         TextStyleKind::Italic => Some("Emphasis"),
         TextStyleKind::Subscript => Some("Subscript"),
+        TextStyleKind::Superscript => Some("Superscript"),
         _ => None,
     }
 }
