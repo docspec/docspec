@@ -52,6 +52,8 @@ The tradeoff is that streaming is strictly one-pass. You cannot go back to a pre
 
 When you truly need multi-pass processing, you have options: write an adapter that buffers only the specific events you need, run multiple pipelines sequentially, or externalize state to temporary storage. These are deliberate choices with explicit resource costs.
 
+[Streaming JSON Documents](docs/streaming-json.md) works through one such case: reading JSON whose key order is not fixed, with two passes over seekable input and a comparison of five JSON parsers.
+
 Tree structures complicate error handling and resource management. With streaming, errors occur in context. You know exactly where you are in the document. Resource management is simple: events are processed and discarded.
 
 Performance characteristics differ dramatically. Trees cause cache misses as the processor jumps between scattered nodes. Streaming keeps data in cache-friendly sequences. Trees allocate frequently. Streaming reuses buffers. Trees fragment the heap. Streaming keeps allocation minimal and predictable.
