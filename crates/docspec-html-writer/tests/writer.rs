@@ -225,8 +225,7 @@ mod tests {
         let _r3 = writer.handle_event(Event::EndUnorderedListItem);
         let _r4 = writer.handle_event(Event::StartTable { id: None });
         let _r5 = writer.handle_event(Event::EndTable);
-        let _r6 = writer.handle_event(Event::ThematicBreak { id: None });
-        let _r7 = writer.handle_event(Event::Image {
+        let _r6 = writer.handle_event(Event::Image {
             alt: None,
             decorative: false,
             id: None,
@@ -235,16 +234,16 @@ mod tests {
             },
             title: None,
         });
-        let _r8 = writer.handle_event(Event::LineBreak);
-        let _r9 = writer.handle_event(Event::SoftBreak);
-        let _r10 = writer.handle_event(Event::StartLink {
+        let _r7 = writer.handle_event(Event::LineBreak);
+        let _r8 = writer.handle_event(Event::SoftBreak);
+        let _r9 = writer.handle_event(Event::StartLink {
             href: "x".to_string(),
             id: None,
             title: None,
         });
-        let _r11 = writer.handle_event(Event::EndLink);
-        let _r12 = writer.handle_event(Event::EndDocument);
-        let _r13 = writer.finish();
+        let _r10 = writer.handle_event(Event::EndLink);
+        let _r11 = writer.handle_event(Event::EndDocument);
+        let _r12 = writer.finish();
         let output = String::from_utf8(buf).unwrap();
         assert_eq!(output, "<html><body></body></html>");
     }

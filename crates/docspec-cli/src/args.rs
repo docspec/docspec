@@ -118,8 +118,8 @@ pub enum CliOutputFormat {
     /// `BlockNote` JSON — supported: headings, lists, tables, links, images, styles.
     #[value(name = "blocknote")]
     Blocknote,
-    /// HTML5 — EXPERIMENTAL: paragraphs and headings, text only; lists, tables,
-    /// links and images are silently dropped.
+    /// HTML5 — EXPERIMENTAL: paragraphs, headings and thematic breaks, text only;
+    /// lists, tables, links and images are silently dropped.
     #[value(name = "html")]
     Html,
     /// `oxa.dev` JSON — EXPERIMENTAL: paragraphs and text only; headings, lists,

@@ -95,7 +95,7 @@ content is missing from the output.
 - `blocknote` — **Supported.** Headings, lists, tables, links, images, styles, block quotes, code
 - `pandoc-native` — *Experimental.* Paragraphs, headings, text styles and code blocks; lists, tables, links and images are dropped
 - `markdown` — *Experimental.* Paragraphs and headings only, text only
-- `html` — *Experimental.* Paragraphs and headings, text only; lists, tables, links and images are dropped
+- `html` — *Experimental.* Paragraphs, headings and thematic breaks, text only; lists, tables, links and images are dropped
 - `oxa` — *Experimental.* Paragraphs and text only; headings, lists, tables, links and images are dropped
 
 > **Worked example.** `printf '# Foo\n\n- item\n' | docspec convert --from markdown --to html`
@@ -131,7 +131,7 @@ Convert Markdown from stdin to BlockNote JSON on stdout:
 echo "# Hello" | docspec convert --from markdown --to blocknote
 ```
 
-Convert Markdown to HTML (experimental — paragraphs and headings, text only):
+Convert Markdown to HTML (experimental — paragraphs, headings and thematic breaks, text only):
 
 ```bash
 echo "Hello" | docspec convert --from markdown --to html
