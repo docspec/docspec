@@ -151,7 +151,6 @@ mod tests {
                 },
                 title: None,
             },
-            Event::ThematicBreak { id: None },
             end_doc(),
         ]);
         assert_eq!(v, json!({"type": "Document", "children": []}));
@@ -268,6 +267,61 @@ mod tests {
                 ]
             })
         );
+    }
+
+    #[test]
+    fn thematic_break_between_paragraphs() {
+        let v = run(vec![
+            start_document(),
+            start_paragraph(),
+            text("a"),
+            end_para(),
+            Event::ThematicBreak { id: None },
+            start_paragraph(),
+            text("b"),
+            end_para(),
+            end_doc(),
+        ]);
+        assert_eq!(
+            v,
+            json!({
+                "type": "Document",
+                "children": [
+                    {"type": "Paragraph", "children": [{"type": "Text", "value": "a"}]},
+                    {"type": "ThematicBreak"},
+                    {"type": "Paragraph", "children": [{"type": "Text", "value": "b"}]}
+                ]
+            })
+        );
+    }
+
+    #[test]
+    fn thematic_break_inside_paragraph_is_ignored() {
+        let v = run(vec![
+            start_document(),
+            start_paragraph(),
+            text("a"),
+            Event::ThematicBreak { id: None },
+            end_para(),
+            end_doc(),
+        ]);
+        assert_eq!(
+            v,
+            json!({
+                "type": "Document",
+                "children": [{"type": "Paragraph", "children": [{"type": "Text", "value": "a"}]}]
+            })
+        );
+    }
+
+    #[test]
+    fn thematic_break_before_document_is_ignored() {
+        let v = run(vec![
+            Event::ThematicBreak { id: None },
+            start_document(),
+            end_doc(),
+        ]);
+        assert_eq!(v, json!({"type": "Document", "children": []}));
     }
 
     #[test]

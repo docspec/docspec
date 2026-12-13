@@ -4,9 +4,9 @@
 //! This crate provides a streaming [`OxaWriter`] that implements [`EventSink`] to convert
 //! `DocSpec` event streams into `oxa.dev` JSON format.
 //!
-//! **Experimental.** This writer emits paragraphs, headings and their text, and nothing
-//! else. Lists, tables, links, images and text styles are silently dropped. Do not rely
-//! on it where fidelity matters.
+//! **Experimental.** This writer emits paragraphs, headings, thematic breaks and their
+//! text, and nothing else. Lists, tables, links, images and text styles are silently
+//! dropped. Do not rely on it where fidelity matters.
 //!
 //! # Design
 //!
@@ -18,6 +18,7 @@
 //! - `StartDocument` / `EndDocument` — document root
 //! - `StartParagraph` / `EndParagraph` — paragraph blocks
 //! - `StartHeading` / `EndHeading` — heading blocks, levels above 6 clamped to 6
+//! - `ThematicBreak` — section separator between blocks
 //! - `Text` — inline text content
 //!
 //! # Example
@@ -58,6 +59,7 @@ use docspec_json::{JsonEmitter, StrusonBackend};
 /// - `StartDocument` / `EndDocument`
 /// - `StartParagraph` / `EndParagraph`
 /// - `StartHeading` / `EndHeading`
+/// - `ThematicBreak`
 /// - `Text` (content only, styles dropped)
 ///
 /// All other events are silently ignored (no error, no panic).
@@ -142,6 +144,12 @@ impl<W: Write> EventSink for OxaWriter<W> {
                 Ok(())
             }
             Event::EndParagraph | Event::EndHeading => self.close_block(),
+            Event::ThematicBreak { .. } => {
+                if !self.document_open || self.in_block {
+                    return Ok(());
+                }
+                self.json.object(|j| j.key("type").value("ThematicBreak"))
+            }
             Event::Text { content } => {
                 if !self.in_block {
                     return Ok(());
