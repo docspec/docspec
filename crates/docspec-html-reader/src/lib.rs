@@ -45,6 +45,8 @@ pub use docspec_core::EventSource;
 use docspec_core::{Event, Result};
 use html5gum::{IoReader, Tokenizer};
 
+const P: &[u8] = b"p";
+
 /// Document processing phase.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -138,7 +140,7 @@ impl HtmlReader {
 
     /// Translates an end tag token into queued events.
     fn handle_end_tag(&mut self, tag: &html5gum::EndTag<()>) {
-        if &*tag.name == b"p" && self.in_paragraph {
+        if *tag.name == *P && self.in_paragraph {
             self.queue.push_back(Event::EndParagraph);
             self.in_paragraph = false;
         }
@@ -157,21 +159,22 @@ impl HtmlReader {
 
     /// Translates a start tag token into queued events.
     fn handle_start_tag(&mut self, tag: &html5gum::StartTag<()>) {
-        if &*tag.name != b"p" || self.in_paragraph {
-            // Nested <p> while already in paragraph: silently ignore (including self-closing nested)
+        if *tag.name != *P {
             // All other tags: silently ignore
             return;
+        }
+        if self.in_paragraph {
+            // `</p>` is optional in HTML and paragraphs cannot nest: a `<p>`
+            // start tag closes the open paragraph before opening its own.
+            self.queue.push_back(Event::EndParagraph);
         }
 
         self.queue.push_back(Event::StartParagraph {
             alignment: None,
             id: None,
         });
+        // HTML ignores the self-closing flag on `<p/>`: it is a plain start tag.
         self.in_paragraph = true;
-        if tag.self_closing {
-            self.queue.push_back(Event::EndParagraph);
-            self.in_paragraph = false;
-        }
     }
 
     /// Translates a text token into a queued event.
