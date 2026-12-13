@@ -789,6 +789,25 @@ mod tests {
     }
 
     #[test]
+    fn convert_markdown_heading_to_oxa() {
+        let assert = docspec_cmd()
+            .args(["convert", "--from", "markdown", "--to", "oxa"])
+            .write_stdin("# Title")
+            .assert()
+            .success();
+
+        assert_json_eq(
+            &String::from_utf8_lossy(&assert.get_output().stdout),
+            json!({
+                "type": "Document",
+                "children": [
+                    {"type": "Heading", "level": 1, "children": [{"type": "Text", "value": "Title"}]}
+                ]
+            }),
+        );
+    }
+
+    #[test]
     fn convert_markdown_stdin_to_pandoc_native_stdout() {
         docspec_cmd()
             .args(["convert", "--from", "markdown", "--to", "pandoc-native"])

@@ -142,9 +142,6 @@ mod tests {
     fn unsupported_block_events_at_document_level_dropped() {
         let v = run(vec![
             start_document(),
-            Event::StartHeading { level: 1, id: None },
-            text("Title"),
-            Event::EndHeading,
             Event::Image {
                 alt: None,
                 decorative: false,
@@ -158,6 +155,119 @@ mod tests {
             end_doc(),
         ]);
         assert_eq!(v, json!({"type": "Document", "children": []}));
+    }
+
+    #[test]
+    fn heading_with_text() {
+        let v = run(vec![
+            start_document(),
+            Event::StartHeading { level: 2, id: None },
+            text("Title"),
+            Event::EndHeading,
+            end_doc(),
+        ]);
+        assert_eq!(
+            v,
+            json!({
+                "type": "Document",
+                "children": [{
+                    "type": "Heading",
+                    "level": 2,
+                    "children": [{"type": "Text", "value": "Title"}]
+                }]
+            })
+        );
+    }
+
+    #[test]
+    fn heading_level_above_six_is_clamped() {
+        let v = run(vec![
+            start_document(),
+            Event::StartHeading { level: 9, id: None },
+            text("Deep"),
+            Event::EndHeading,
+            end_doc(),
+        ]);
+        assert_eq!(
+            v,
+            json!({
+                "type": "Document",
+                "children": [{
+                    "type": "Heading",
+                    "level": 6,
+                    "children": [{"type": "Text", "value": "Deep"}]
+                }]
+            })
+        );
+    }
+
+    #[test]
+    fn heading_inside_paragraph_is_ignored() {
+        let v = run(vec![
+            start_document(),
+            start_paragraph(),
+            text("a"),
+            Event::StartHeading { level: 1, id: None },
+            text("b"),
+            Event::EndHeading,
+            end_doc(),
+        ]);
+        assert_eq!(
+            v,
+            json!({
+                "type": "Document",
+                "children": [{
+                    "type": "Paragraph",
+                    "children": [
+                        {"type": "Text", "value": "a"},
+                        {"type": "Text", "value": "b"}
+                    ]
+                }]
+            })
+        );
+    }
+
+    #[test]
+    fn heading_before_document_is_ignored() {
+        let v = run(vec![
+            Event::StartHeading { level: 1, id: None },
+            text("x"),
+            Event::EndHeading,
+            start_document(),
+            end_doc(),
+        ]);
+        assert_eq!(v, json!({"type": "Document", "children": []}));
+    }
+
+    #[test]
+    fn paragraph_after_heading() {
+        let v = run(vec![
+            start_document(),
+            Event::StartHeading { level: 1, id: None },
+            text("Title"),
+            Event::EndHeading,
+            start_paragraph(),
+            text("Body"),
+            end_para(),
+            end_doc(),
+        ]);
+        assert_eq!(
+            v,
+            json!({
+                "type": "Document",
+                "children": [
+                    {
+                        "type": "Heading",
+                        "level": 1,
+                        "children": [{"type": "Text", "value": "Title"}]
+                    },
+                    {
+                        "type": "Paragraph",
+                        "children": [{"type": "Text", "value": "Body"}]
+                    }
+                ]
+            })
+        );
     }
 
     #[test]
