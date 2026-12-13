@@ -5,8 +5,9 @@
 //! `DocSpec` event streams into `oxa.dev` JSON format.
 //!
 //! **Experimental.** This writer emits paragraphs, headings, thematic breaks and their
-//! text, and nothing else. Bold text becomes `Strong`. Lists, tables, links, images and
-//! other text styles are silently dropped. Do not rely on it where fidelity matters.
+//! text, and nothing else. Bold and italic text become `Strong` and `Emphasis`. Lists,
+//! tables, links, images and other text styles are silently dropped. Do not rely on it
+//! where fidelity matters.
 //!
 //! # Design
 //!
@@ -19,8 +20,8 @@
 //! - `StartParagraph` / `EndParagraph` — paragraph blocks
 //! - `StartHeading` / `EndHeading` — heading blocks, levels above 6 clamped to 6
 //! - `ThematicBreak` — section separator between blocks
-//! - `StartTextStyle` / `EndTextStyle` — `Bold` becomes `Strong`; other kinds are
-//!   transparent and keep their text
+//! - `StartTextStyle` / `EndTextStyle` — `Bold` becomes `Strong`; `Italic` becomes
+//!   `Emphasis`; other kinds are transparent and keep their text
 //! - `Text` — inline text content
 //!
 //! # Example
@@ -62,7 +63,7 @@ use docspec_json::{JsonEmitter, StrusonBackend};
 /// - `StartParagraph` / `EndParagraph`
 /// - `StartHeading` / `EndHeading`
 /// - `ThematicBreak`
-/// - `StartTextStyle` / `EndTextStyle` (`Bold` only; other kinds keep their text)
+/// - `StartTextStyle` / `EndTextStyle` (`Bold` and `Italic` only; other kinds keep their text)
 /// - `Text`
 ///
 /// All other events are silently ignored (no error, no panic).
@@ -78,6 +79,7 @@ pub struct OxaWriter<W: Write> {
 fn oxa_style(kind: &TextStyleKind) -> Option<&'static str> {
     match kind {
         TextStyleKind::Bold => Some("Strong"),
+        TextStyleKind::Italic => Some("Emphasis"),
         _ => None,
     }
 }
