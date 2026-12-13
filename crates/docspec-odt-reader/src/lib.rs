@@ -16,8 +16,12 @@
 //! `office:title`; one without a target, or inside another link, is
 //! transparent), repeated spaces (`<text:s>`), tabs (`<text:tab>`, emitted as
 //! a `Text` event whose content is `"\t"`), line breaks
-//! (`<text:line-break>`), and list items (`<text:list-item>`, nested by
-//! `<text:list>`; the paragraphs and headings inside stay inside the item).
+//! (`<text:line-break>`), list items (`<text:list-item>`, nested by
+//! `<text:list>`; the paragraphs and headings inside stay inside the item),
+//! and every other text-namespace element inside a paragraph or heading
+//! (fields such as `<text:date>` or `<text:sequence>`, `<text:meta>`, ruby,
+//! hidden text — transparent like spans, so their displayed text is kept;
+//! matched by namespace, whatever the prefix).
 //! Emits: `StartDocument`, `StartParagraph`, `StartHeading`,
 //! `StartUnorderedListItem`, `StartLink`, `Text`, `LineBreak`, `EndLink`,
 //! `EndParagraph`, `EndHeading`, `EndUnorderedListItem`, `EndDocument`.
@@ -29,8 +33,8 @@
 //! level.
 //!
 //! **Out of scope (silently dropped)**:
-//! - Every other element inside a paragraph or heading, with its subtree:
-//!   notes, frames, images, annotations, and fields
+//! - Notes (`<text:note>`) and elements of other namespaces inside a paragraph
+//!   or heading, with their subtree: frames, images, and annotations
 //! - Paragraphs styled to look like headings (a `<text:p>` with a heading
 //!   style) — emitted as paragraphs
 //! - Tracked changes (`<text:tracked-changes>`) — accept-changes semantics
@@ -72,9 +76,14 @@ pub use docspec_core::EventSource;
 use docspec_core::{Error, Event, ListStyleType, Result};
 use docspec_zip::{open_archive, read_optional_entry, StreamingArchive};
 use quick_xml::events::{BytesEnd, BytesStart, Event as XmlEvent};
+use quick_xml::name::{Namespace, ResolveResult};
+use quick_xml::NsReader;
 
 /// The archive entry holding the document body.
 const CONTENT_ENTRY: &str = "content.xml";
+
+/// The ODF text namespace, which holds the paragraph-level elements.
+const TEXT_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:text:1.0";
 
 /// Starts every error about malformed `content.xml` content.
 const CONTEXT: &str = "malformed content.xml";
@@ -83,6 +92,7 @@ const CONTEXT: &str = "malformed content.xml";
 const A: &[u8] = b"a";
 const H: &[u8] = b"h";
 const LINE_BREAK: &[u8] = b"line-break";
+const NOTE: &[u8] = b"note";
 const LIST: &[u8] = b"list";
 const LIST_ITEM: &[u8] = b"list-item";
 const P: &[u8] = b"p";
@@ -120,7 +130,7 @@ enum Block {
 /// Returns [`Error::Io`] for I/O failures and [`Error::Parse`] for malformed
 /// archives or XML.
 pub struct OdtReader {
-    xml: quick_xml::Reader<BufReader<Box<dyn Read + Send>>>,
+    xml: NsReader<BufReader<Box<dyn Read + Send>>>,
     scratch: Vec<u8>,
     phase: Phase,
     /// The open paragraph or heading, if any. Blocks never nest.
@@ -195,7 +205,7 @@ impl OdtReader {
     }
 
     fn new(content: Box<dyn Read + Send>) -> Self {
-        let mut xml = quick_xml::Reader::from_reader(BufReader::new(content));
+        let mut xml = NsReader::from_reader(BufReader::new(content));
         let config = xml.config_mut();
         // The reader tracks element scope itself and tolerates mismatched close tags.
         config.check_end_names = false;
@@ -331,6 +341,14 @@ impl OdtReader {
         })
     }
 
+    /// Whether `start` is bound to the ODF text namespace, whatever its prefix.
+    fn in_text_namespace(&self, start: &BytesStart<'_>) -> bool {
+        matches!(
+            self.xml.resolver().resolve_element(start.name()).0,
+            ResolveResult::Bound(Namespace(TEXT_NS))
+        )
+    }
+
     /// The event for an element that opens outside a dropped subtree, if any.
     fn start_element(&mut self, start: &BytesStart<'_>) -> Result<Option<Event>> {
         Ok(match (self.block.is_some(), start.local_name().as_ref()) {
@@ -391,7 +409,15 @@ impl OdtReader {
             }
             (true, TAB) => text("\t".to_string()),
             (true, LINE_BREAK) => Some(Event::LineBreak),
-            // Notes and frames hold paragraphs of their own, which must not nest.
+            // Fields, metadata, ruby, and the like: keep their text, like spans.
+            (true, name)
+                if !matches!(name, P | H | LIST | LIST_ITEM | NOTE)
+                    && self.in_text_namespace(start) =>
+            {
+                None
+            }
+            // Notes, nested blocks, frames, and annotations hold paragraphs of their own,
+            // which must not nest; other non-text elements are dropped with them.
             (true, _) => {
                 self.skip_depth = 1;
                 None

@@ -553,6 +553,84 @@ fn notes_and_frames_inside_a_paragraph_are_dropped() {
 }
 
 #[test]
+fn text_namespace_elements_keep_their_text() {
+    assert_eq!(
+        body_events(concat!(
+            r#"<text:p>see <text:sequence text:name="Figure">3</text:sequence>, page "#,
+            r#"<text:page-number>2</text:page-number> on <text:date>1 Jan</text:date></text:p>"#
+        )),
+        vec![
+            start_paragraph(),
+            text("see "),
+            text("3"),
+            text(", page "),
+            text("2"),
+            text(" on "),
+            text("1 Jan"),
+            Event::EndParagraph,
+        ]
+    );
+}
+
+#[test]
+fn nested_text_namespace_elements_are_transparent() {
+    assert_eq!(
+        body_events(concat!(
+            r#"<text:h><text:meta><text:span>by <text:author-name>Ann</text:author-name>"#,
+            r#"</text:span></text:meta></text:h>"#
+        )),
+        vec![
+            Event::StartHeading { id: None, level: 1 },
+            text("by "),
+            text("Ann"),
+            Event::EndHeading,
+        ]
+    );
+}
+
+#[test]
+fn text_elements_match_any_prefix_bound_to_the_text_namespace() {
+    let bytes = synth_odt(concat!(
+        r#"<office:document-content"#,
+        r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#,
+        r#" xmlns:t="urn:oasis:names:tc:opendocument:xmlns:text:1.0">"#,
+        r#"<office:body><office:text><t:p>a<t:date>b</t:date></t:p>"#,
+        r#"</office:text></office:body></office:document-content>"#
+    ));
+    let events = collect_events(&mut OdtReader::from_reader(Cursor::new(bytes)).unwrap());
+    assert_eq!(
+        events,
+        [
+            vec![start_document()],
+            vec![start_paragraph(), text("a"), text("b"), Event::EndParagraph],
+            vec![Event::EndDocument]
+        ]
+        .concat()
+    );
+}
+
+#[test]
+fn text_prefix_bound_to_another_namespace_is_dropped() {
+    assert_eq!(
+        body_events(
+            r#"<text:p>a<text:date xmlns:text="urn:example:other">b</text:date>c</text:p>"#
+        ),
+        vec![start_paragraph(), text("a"), text("c"), Event::EndParagraph]
+    );
+}
+
+#[test]
+fn annotations_inside_a_paragraph_are_dropped() {
+    assert_eq!(
+        body_events(concat!(
+            r#"<text:p>a<office:annotation><dc:creator>x</dc:creator>"#,
+            r#"<text:p>comment</text:p></office:annotation>b</text:p>"#
+        )),
+        vec![start_paragraph(), text("a"), text("b"), Event::EndParagraph]
+    );
+}
+
+#[test]
 fn stays_exhausted_after_end() {
     let mut reader = reader("<text:p>a</text:p>");
     let _ = collect_events(&mut reader);
