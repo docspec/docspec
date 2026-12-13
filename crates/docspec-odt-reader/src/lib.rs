@@ -7,16 +7,19 @@
 //!
 //! # Scope
 //!
-//! Only paragraphs and headings are read for now.
+//! Only paragraphs, headings, and links are read for now.
 //!
 //! **In scope**: paragraphs (`<text:p>`), headings (`<text:h>`, with the level
-//! from `text:outline-level`, 1 when absent), their text, spans and links
-//! (`<text:span>`, `<text:a>` — transparent, their text is emitted unstyled
-//! and unlinked), repeated spaces (`<text:s>`), tabs (`<text:tab>`, emitted as
+//! from `text:outline-level`, 1 when absent), their text, spans
+//! (`<text:span>` — transparent, their text is emitted unstyled), links
+//! (`<text:a>`, with the target from `xlink:href` and the title from
+//! `office:title`; one without a target, or inside another link, is
+//! transparent), repeated spaces (`<text:s>`), tabs (`<text:tab>`, emitted as
 //! a `Text` event whose content is `"\t"`), and line breaks
 //! (`<text:line-break>`).
-//! Emits: `StartDocument`, `StartParagraph`, `StartHeading`, `Text`,
-//! `LineBreak`, `EndParagraph`, `EndHeading`, `EndDocument`.
+//! Emits: `StartDocument`, `StartParagraph`, `StartHeading`, `StartLink`,
+//! `Text`, `LineBreak`, `EndLink`, `EndParagraph`, `EndHeading`,
+//! `EndDocument`.
 //!
 //! Paragraphs and headings inside lists, table cells, and sections come out
 //! flat, as if they were at the top level.
@@ -27,7 +30,7 @@
 //! - Paragraphs styled to look like headings (a `<text:p>` with a heading
 //!   style) — emitted as paragraphs
 //! - Tracked changes (`<text:tracked-changes>`) — accept-changes semantics
-//! - Styles, alignment, link targets, and document metadata
+//! - Styles, alignment, link target frames, and document metadata
 //! - Flat ODT (`.fodt`) and encrypted documents
 //!
 //! Whitespace is emitted as written; ODF whitespace collapsing is not applied.
@@ -115,6 +118,8 @@ pub struct OdtReader {
     phase: Phase,
     /// The open paragraph or heading, if any. Blocks never nest.
     block: Option<Block>,
+    /// Whether a link is open; links never nest.
+    in_link: bool,
     /// Nesting depth inside a subtree that is being dropped; 0 when not skipping.
     skip_depth: usize,
     /// Elements opened and not yet closed; nonzero at EOF means a cut-off file.
@@ -189,6 +194,7 @@ impl OdtReader {
             scratch: Vec::new(),
             phase: Phase::NotStarted,
             block: None,
+            in_link: false,
             skip_depth: 0,
             open_elements: 0,
             saw_root: false,
@@ -211,11 +217,22 @@ impl EventSource for OdtReader {
             Phase::Finished => return Ok(None),
             Phase::Body => {}
         }
+        // Taken out so the tokens borrowing it leave `self` free for the element handlers.
+        let mut scratch = core::mem::take(&mut self.scratch);
+        let event = self.read_body(&mut scratch);
+        self.scratch = scratch;
+        event
+    }
+}
+
+impl OdtReader {
+    /// The next event from `content.xml`, reading tokens into `scratch`.
+    fn read_body(&mut self, scratch: &mut Vec<u8>) -> Result<Option<Event>> {
         loop {
-            self.scratch.clear();
+            scratch.clear();
             let token = self
                 .xml
-                .read_event_into(&mut self.scratch)
+                .read_event_into(scratch)
                 .map_err(|err| docspec_xml::xml_error(CONTEXT, err))?;
             match token {
                 XmlEvent::Start(_) => {
@@ -242,41 +259,15 @@ impl EventSource for OdtReader {
                     None
                 }
                 _ if self.skip_depth > 0 => None,
-                XmlEvent::Start(start) => match (self.block.is_some(), start.local_name().as_ref())
-                {
-                    (false, P) => {
-                        self.block = Some(Block::Paragraph);
-                        Some(Event::StartParagraph {
-                            alignment: None,
-                            id: None,
-                        })
-                    }
-                    (false, H) => {
-                        // Absent means level 1; zero is not a level.
-                        let level = number::<NonZeroU8>(&self.xml, &start, "outline-level")?
-                            .map_or(1, NonZeroU8::get);
-                        self.block = Some(Block::Heading);
-                        Some(Event::StartHeading { id: None, level })
-                    }
-                    (false, TRACKED_CHANGES) => {
-                        self.skip_depth = 1;
-                        None
-                    }
-                    (false, _) | (true, SPAN | A) => None,
-                    (true, S) => {
-                        // `u16` bounds the allocation a hostile count could force.
-                        let count = number::<u16>(&self.xml, &start, "c")?.map_or(1, usize::from);
-                        text(" ".repeat(count))
-                    }
-                    (true, TAB) => text("\t".to_string()),
-                    (true, LINE_BREAK) => Some(Event::LineBreak),
-                    // Notes and frames hold paragraphs of their own, which must not nest.
-                    (true, _) => {
-                        self.skip_depth = 1;
-                        None
-                    }
-                },
+                XmlEvent::Start(start) => self.start_element(&start)?,
                 XmlEvent::End(end) => match (self.block, end.local_name().as_ref()) {
+                    (Some(_), A) if self.in_link => {
+                        self.in_link = false;
+                        Some(Event::EndLink)
+                    }
+                    (Some(_), P | H) if self.in_link => {
+                        return Err(malformed("link not closed before its block ends"));
+                    }
                     (Some(Block::Paragraph), P) => {
                         self.block = None;
                         Some(Event::EndParagraph)
@@ -304,6 +295,57 @@ impl EventSource for OdtReader {
                 return Ok(event);
             }
         }
+    }
+
+    /// The event for an element that opens outside a dropped subtree, if any.
+    fn start_element(&mut self, start: &BytesStart<'_>) -> Result<Option<Event>> {
+        Ok(match (self.block.is_some(), start.local_name().as_ref()) {
+            (false, P) => {
+                self.block = Some(Block::Paragraph);
+                Some(Event::StartParagraph {
+                    alignment: None,
+                    id: None,
+                })
+            }
+            (false, H) => {
+                // Absent means level 1; zero is not a level.
+                let level = number::<NonZeroU8>(&self.xml, start, "outline-level")?
+                    .map_or(1, NonZeroU8::get);
+                self.block = Some(Block::Heading);
+                Some(Event::StartHeading { id: None, level })
+            }
+            (false, TRACKED_CHANGES) => {
+                self.skip_depth = 1;
+                None
+            }
+            (true, A) if !self.in_link => {
+                let attr = |name| docspec_xml::attr_string(&self.xml, start, name, CONTEXT);
+                // `xlink:href` is required by ODF; without it the element stays transparent.
+                let href = attr(b"href")?;
+                let title = attr(b"title")?;
+                href.map(|href| {
+                    self.in_link = true;
+                    Event::StartLink {
+                        href,
+                        id: None,
+                        title,
+                    }
+                })
+            }
+            (false, _) | (true, SPAN | A) => None,
+            (true, S) => {
+                // `u16` bounds the allocation a hostile count could force.
+                let count = number::<u16>(&self.xml, start, "c")?.map_or(1, usize::from);
+                text(" ".repeat(count))
+            }
+            (true, TAB) => text("\t".to_string()),
+            (true, LINE_BREAK) => Some(Event::LineBreak),
+            // Notes and frames hold paragraphs of their own, which must not nest.
+            (true, _) => {
+                self.skip_depth = 1;
+                None
+            }
+        })
     }
 }
 

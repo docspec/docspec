@@ -19,7 +19,7 @@ pub enum InputFormat {
     /// Available when the `docx` feature is enabled.
     #[cfg(feature = "docx")]
     Docx,
-    /// ODT — paragraphs and headings.
+    /// ODT — paragraphs, headings, and links.
     /// Available when the `odt` feature is enabled.
     #[cfg(feature = "odt")]
     Odt,

@@ -24,7 +24,8 @@ fn content_xml(body: &str) -> String {
             r#" xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0""#,
             r#" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0""#,
             r#" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0""#,
-            r#" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">"#,
+            r#" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0""#,
+            r#" xmlns:xlink="http://www.w3.org/1999/xlink">"#,
             r#"<office:body><office:text>{}</office:text></office:body>"#,
             r#"</office:document-content>"#
         ),
@@ -76,6 +77,14 @@ fn text(content: &str) -> Event {
     }
 }
 
+fn start_link(href: &str, title: Option<&str>) -> Event {
+    Event::StartLink {
+        href: href.to_string(),
+        id: None,
+        title: title.map(str::to_string),
+    }
+}
+
 fn paragraph(content: &str) -> Vec<Event> {
     vec![start_paragraph(), text(content), Event::EndParagraph]
 }
@@ -124,19 +133,87 @@ fn empty_paragraphs_have_no_text() {
 }
 
 #[test]
-fn spans_and_links_are_transparent() {
+fn spans_are_transparent_and_links_carry_their_target() {
     assert_eq!(
         body_events(concat!(
             r#"<text:p>a<text:span text:style-name="T1">b</text:span>"#,
-            r#"<text:a xlink:href="https://example.com/"><text:span>c</text:span></text:a></text:p>"#
+            r#"<text:a xlink:href="https://example.com/"><text:span>c</text:span></text:a>d</text:p>"#
         )),
         vec![
             start_paragraph(),
             text("a"),
             text("b"),
+            start_link("https://example.com/", None),
+            text("c"),
+            Event::EndLink,
+            text("d"),
+            Event::EndParagraph,
+        ]
+    );
+}
+
+#[test]
+fn link_title_is_read() {
+    assert_eq!(
+        body_events(r#"<text:p><text:a xlink:href="x" office:title="T">c</text:a></text:p>"#),
+        vec![
+            start_paragraph(),
+            start_link("x", Some("T")),
+            text("c"),
+            Event::EndLink,
+            Event::EndParagraph,
+        ]
+    );
+}
+
+#[test]
+fn link_without_target_is_transparent() {
+    assert_eq!(
+        body_events(r#"<text:p><text:a office:title="T">c</text:a></text:p>"#),
+        paragraph("c")
+    );
+}
+
+#[test]
+fn link_inside_a_link_is_transparent() {
+    assert_eq!(
+        body_events(concat!(
+            r#"<text:p><text:a xlink:href="x">a<text:span>"#,
+            r#"<text:a xlink:href="y">b</text:a></text:span></text:a>c</text:p>"#
+        )),
+        vec![
+            start_paragraph(),
+            start_link("x", None),
+            text("a"),
+            text("b"),
+            Event::EndLink,
             text("c"),
             Event::EndParagraph,
         ]
+    );
+}
+
+#[test]
+fn link_outside_a_block_is_dropped() {
+    assert_eq!(
+        body_events(r#"<text:a xlink:href="x"><text:p>c</text:p></text:a>"#),
+        paragraph("c")
+    );
+}
+
+#[test]
+fn unclosed_link_is_a_parse_error() {
+    assert_eq!(
+        parse_error(r#"<text:p><text:a xlink:href="x">c</text:p></text:a>"#),
+        "malformed content.xml: link not closed before its block ends"
+    );
+}
+
+#[test]
+fn malformed_link_attribute_is_a_parse_error() {
+    assert_eq!(
+        parse_error(r#"<text:p><text:a xlink:href="&bogus;">c</text:a></text:p>"#),
+        "malformed content.xml: at 1..6: unrecognized entity `bogus`"
     );
 }
 
@@ -244,7 +321,9 @@ fn heading_inline_content_is_read_like_a_paragraph() {
             Event::StartHeading { id: None, level: 2 },
             text("a"),
             text("b"),
+            start_link("x", None),
             text("c"),
+            Event::EndLink,
             text("  "),
             text("\t"),
             text("&"),
@@ -562,7 +641,9 @@ fn reads_a_document_saved_by_libreoffice() {
                 text("First paragraph with "),
                 text("bold"),
                 text(" and "),
+                start_link("https://example.com/", None),
                 text("a link"),
+                Event::EndLink,
                 text("."),
                 Event::EndParagraph,
                 start_paragraph(),

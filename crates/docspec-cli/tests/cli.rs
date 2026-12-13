@@ -901,6 +901,22 @@ mod tests {
     }
 
     #[test]
+    fn odt_link_becomes_blocknote_link() {
+        let bytes = synth_odt(
+            r#"<office:text><text:p>see <text:a xlink:href="https://example.com/">docs</text:a></text:p></office:text>"#,
+        );
+        let input = markdown_tempfile(&bytes, ".odt");
+
+        docspec_cmd()
+            .arg("convert")
+            .arg(input.path())
+            .args(["--to", "blocknote"])
+            .assert()
+            .success()
+            .stdout(concat!(r#"[{"type":"paragraph","content":[{"type":"text","text":"see ","styles":{}},{"type":"link","href":"https://example.com/","content":[{"type":"text","text":"docs","styles":{}}]}],"children":[]}]"#, "\n"));
+    }
+
+    #[test]
     fn convert_docx_stdin_to_blocknote_stdout() {
         let doc_xml = r#"<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>hello</w:t></w:r></w:p></w:body></w:document>"#;
         let bytes = synth_docx(SIMPLE_RELS, doc_xml);
