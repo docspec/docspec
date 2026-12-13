@@ -14,6 +14,7 @@ members = [
   "crates/docspec-json",
   "crates/docspec-cli",
   "crates/docspec-http",
+  "crates/docspec-oxa-reader",
   "crates/docspec-oxa-writer",
   "crates/docspec-pandoc-native-writer",
   "crates/docspec-markdown-writer",

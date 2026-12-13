@@ -928,6 +928,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "docspec-oxa-reader"
+version = "2.0.0-rc.3"
+dependencies = [
+ "docspec-core",
+ "docspec-oxa-writer",
+ "docspec-test-utils",
+ "serde_json",
+ "struson",
+]
+
+[[package]]
 name = "docspec-oxa-writer"
 version = "2.0.0-rc.3"
 dependencies = [

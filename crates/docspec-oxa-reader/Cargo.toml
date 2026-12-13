@@ -1,0 +1,25 @@
+[package]
+name = "docspec-oxa-reader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+description = "oxa.dev JSON to DocSpec event stream reader"
+keywords = ["document", "conversion", "streaming", "json"]
+categories = ["parsing"]
+# Prototype: not published until the design settles.
+publish = false
+
+[dependencies]
+docspec-core = { workspace = true }
+struson = "0.7"
+
+[dev-dependencies]
+docspec-oxa-writer = { workspace = true }
+docspec-test-utils = { workspace = true }
+serde_json = "1"
+
+[lints]
+workspace = true

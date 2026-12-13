@@ -1,0 +1,322 @@
+//! Integration tests for `OxaReader`.
+
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use docspec_core::{Event, TextStyleKind};
+    use docspec_oxa_reader::OxaReader;
+    use docspec_oxa_writer::OxaWriter;
+    use docspec_test_utils::builders::{start_document, start_paragraph, text};
+    use docspec_test_utils::{collect_events, drive, try_collect_events};
+    use serde_json::Value;
+
+    fn read(json: &str) -> Vec<Event> {
+        let mut reader = OxaReader::from_reader(Cursor::new(json.to_owned())).unwrap();
+        collect_events(&mut reader)
+    }
+
+    fn read_err(json: &str) -> String {
+        let result = OxaReader::from_reader(Cursor::new(json.to_owned()))
+            .and_then(|mut reader| try_collect_events(&mut reader));
+        result.unwrap_err().to_string()
+    }
+
+    fn heading(level: u8) -> Event {
+        Event::StartHeading { id: None, level }
+    }
+
+    fn style(kind: TextStyleKind) -> Event {
+        Event::StartTextStyle { kind, id: None }
+    }
+
+    /// Writes every object's keys in reverse order, so payloads come before `type`.
+    fn reversed(value: &Value) -> String {
+        match value {
+            Value::Object(map) => {
+                let fields: Vec<String> = map
+                    .iter()
+                    .rev()
+                    .map(|(key, val)| format!("{}:{}", Value::from(key.as_str()), reversed(val)))
+                    .collect();
+                format!("{{{}}}", fields.join(","))
+            }
+            Value::Array(items) => {
+                let items: Vec<String> = items.iter().map(reversed).collect();
+                format!("[{}]", items.join(","))
+            }
+            other => other.to_string(),
+        }
+    }
+
+    const SAMPLE: &str = r#"{"type":"Document","children":[
+        {"type":"Heading","level":2,"children":[{"type":"Text","value":"Title"}]},
+        {"type":"Paragraph","children":[
+            {"type":"Strong","children":[{"type":"Text","value":"b"},{"type":"Emphasis","children":[{"type":"Text","value":"bi"}]}]},
+            {"type":"Subscript","children":[{"type":"Text","value":"2"}]},
+            {"type":"Superscript","children":[{"type":"Text","value":"n"}]}
+        ]},
+        {"type":"ThematicBreak"}
+    ]}"#;
+
+    fn sample_events() -> Vec<Event> {
+        vec![
+            start_document(),
+            heading(2),
+            text("Title"),
+            Event::EndHeading,
+            start_paragraph(),
+            style(TextStyleKind::Bold),
+            text("b"),
+            style(TextStyleKind::Italic),
+            text("bi"),
+            Event::EndTextStyle,
+            Event::EndTextStyle,
+            style(TextStyleKind::Subscript),
+            text("2"),
+            Event::EndTextStyle,
+            style(TextStyleKind::Superscript),
+            text("n"),
+            Event::EndTextStyle,
+            Event::EndParagraph,
+            Event::ThematicBreak { id: None },
+            Event::EndDocument,
+        ]
+    }
+
+    #[test]
+    fn reads_every_supported_node() {
+        assert_eq!(read(SAMPLE), sample_events());
+    }
+
+    #[test]
+    fn sorted_keys_give_the_same_events() {
+        let value: Value = serde_json::from_str(SAMPLE).unwrap();
+        // serde_json's default map is ordered by key, like `jq -S`.
+        // Sorted, every container has `children` before `type` (and `level`).
+        let sorted = serde_json::to_string(&value).unwrap();
+        assert_eq!(read(&sorted), sample_events());
+    }
+
+    #[test]
+    fn reversed_keys_give_the_same_events() {
+        let value: Value = serde_json::from_str(SAMPLE).unwrap();
+        // Reversed, every Text has `value` before `type`.
+        let reversed = reversed(&value);
+        assert_eq!(read(&reversed), sample_events());
+    }
+
+    #[test]
+    fn value_before_type() {
+        let json = r#"{"type":"Document","children":[{"type":"Paragraph","children":[{"value":"x","type":"Text"}]}]}"#;
+        assert_eq!(
+            read(json),
+            vec![
+                start_document(),
+                start_paragraph(),
+                text("x"),
+                Event::EndParagraph,
+                Event::EndDocument
+            ]
+        );
+    }
+
+    #[test]
+    fn level_after_children() {
+        let json = r#"{"type":"Document","children":[{"type":"Heading","children":[],"level":3}]}"#;
+        assert_eq!(
+            read(json),
+            vec![
+                start_document(),
+                heading(3),
+                Event::EndHeading,
+                Event::EndDocument
+            ]
+        );
+    }
+
+    #[test]
+    fn empty_nodes_start_and_end() {
+        let json = r#"{"type":"Document","children":[{"type":"Paragraph"}]}"#;
+        assert_eq!(
+            read(json),
+            vec![
+                start_document(),
+                start_paragraph(),
+                Event::EndParagraph,
+                Event::EndDocument
+            ]
+        );
+        assert_eq!(
+            read(r#"{"type":"Document"}"#),
+            vec![start_document(), Event::EndDocument]
+        );
+    }
+
+    #[test]
+    fn unknown_nodes_are_dropped_with_their_children() {
+        // The out-of-order Paragraph inside the unknown node still uses up its recorded header.
+        let json = r#"{"type":"Document","children":[
+            {"type":"Footnote","children":[{"children":[{"type":"Text","value":"gone"}],"type":"Paragraph"}]},
+            {"children":[{"type":"Text","value":"kept"}],"type":"Paragraph"},
+            {"type":"Document","children":[{"type":"Text","value":"nested root"}]},
+            {"type":"InlineCode","value":"code"},
+        {"type":"Break"}
+        ]}"#;
+        assert_eq!(
+            read(json),
+            vec![
+                start_document(),
+                start_paragraph(),
+                text("kept"),
+                Event::EndParagraph,
+                Event::EndDocument
+            ]
+        );
+    }
+
+    #[test]
+    fn unknown_keys_and_non_object_children_are_skipped() {
+        let json = r#"{"version":"0.2","type":"Document","data":{"type":"Heading"},"children":[
+            1, "s", null,
+            {"type":"Paragraph","id":"p1","children":[{"type":"Text","value":"x","extra":[1,{"a":2}]}]}
+        ]}"#;
+        assert_eq!(
+            read(json),
+            vec![
+                start_document(),
+                start_paragraph(),
+                text("x"),
+                Event::EndParagraph,
+                Event::EndDocument
+            ]
+        );
+    }
+
+    #[test]
+    fn value_on_a_non_text_node_is_ignored() {
+        let json = r#"{"type":"Document","children":[{"type":"Paragraph","value":"x","children":[{"type":"Text","value":"y"}]}]}"#;
+        assert_eq!(
+            read(json),
+            vec![
+                start_document(),
+                start_paragraph(),
+                text("y"),
+                Event::EndParagraph,
+                Event::EndDocument
+            ]
+        );
+    }
+
+    #[test]
+    fn debug_shows_progress() {
+        let json = r#"{"children":[],"type":"Document"}"#;
+        let reader = OxaReader::from_reader(Cursor::new(json.to_owned())).unwrap();
+        assert_eq!(
+            format!("{reader:?}"),
+            "OxaReader { deferred: 1, depth: 0, .. }"
+        );
+    }
+
+    #[test]
+    fn round_trips_through_the_writer() {
+        let events = vec![
+            start_document(),
+            heading(1),
+            text("T"),
+            Event::EndHeading,
+            start_paragraph(),
+            text("body"),
+            Event::EndParagraph,
+            Event::ThematicBreak { id: None },
+            Event::EndDocument,
+        ];
+        let mut buf = Vec::new();
+        drive(OxaWriter::new(&mut buf), events.clone());
+        assert_eq!(read(&String::from_utf8(buf).unwrap()), events);
+    }
+
+    #[test]
+    fn malformed_json_is_rejected() {
+        assert_eq!(
+            read_err(r#"{"type":"Document","children":[}"#),
+            "JSON error: syntax error: JSON syntax error UnexpectedClosingBracket at path '$.children[0]', line 0, column 31 (data pos 31)"
+        );
+    }
+
+    #[test]
+    fn trailing_data_is_rejected() {
+        assert_eq!(
+            read_err(r#"{"type":"Document"} x"#),
+            "JSON error: syntax error: JSON syntax error TrailingData at path '$', line 0, column 20 (data pos 20)"
+        );
+    }
+
+    #[test]
+    fn root_must_be_a_document() {
+        assert_eq!(
+            read_err(r#"{"type":"Paragraph"}"#),
+            "parse error: the root node must be a Document, found Paragraph"
+        );
+    }
+
+    #[test]
+    fn root_must_be_an_object() {
+        assert_eq!(
+            read_err("[]"),
+            "JSON error: expected JSON value type Object but got Array at path '$', line 0, column 0 (data pos 0)"
+        );
+    }
+
+    #[test]
+    fn nodes_need_a_type() {
+        assert_eq!(
+            read_err(r#"{"type":"Document","children":[{"children":[]}]}"#),
+            "parse error: node without a \"type\""
+        );
+    }
+
+    #[test]
+    fn headings_need_a_level() {
+        assert_eq!(
+            read_err(r#"{"type":"Document","children":[{"type":"Heading","children":[]}]}"#),
+            "parse error: Heading without a \"level\""
+        );
+    }
+
+    #[test]
+    fn heading_level_must_be_one_to_nine() {
+        for level in ["0", "10", "1.5", "-1"] {
+            let json = format!(
+                r#"{{"type":"Document","children":[{{"type":"Heading","level":{level}}}]}}"#
+            );
+            assert_eq!(
+                read_err(&json),
+                format!("parse error: heading level must be 1-9, found {level}")
+            );
+        }
+    }
+
+    #[test]
+    fn deep_nesting_is_rejected() {
+        let depth = 100;
+        let mut json = String::from(r#"{"type":"Document","children":["#);
+        for _ in 0..depth {
+            json.push_str(r#"{"type":"Strong","children":["#);
+        }
+        for _ in 0..depth {
+            json.push_str("]}");
+        }
+        json.push_str("]}");
+        // Each node is two levels (object and array), so the 64th Strong hits the limit.
+        let path = ".children[0]".repeat(64);
+        assert_eq!(
+            read_err(&json),
+            format!(
+                "JSON error: maximum nesting depth 128 exceeded at path '${path}', line 0, column 1858 (data pos 1858)"
+            )
+        );
+    }
+}
