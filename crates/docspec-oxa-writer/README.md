@@ -46,7 +46,7 @@ The output for that sequence is:
 
 ## What it handles today
 
-Paragraphs, headings (levels above 6 become 6), thematic breaks, and the text inside them. Bold, italic, subscript and superscript text become `Strong`, `Emphasis`, `Subscript` and `Superscript` nodes; other text styles are dropped and only their text is kept. Everything else is silently ignored: block quotes, preformatted blocks, images, tables, hard and soft line breaks, lists, links, footnotes, definition lists, and captions. No half-formed JSON, no silent guesses.
+Paragraphs, headings (levels above 6 become 6), thematic breaks, and the text inside them. Bold, italic, subscript and superscript text become `Strong`, `Emphasis`, `Subscript` and `Superscript` nodes; other text styles are dropped and only their text is kept. A soft line break becomes a `Text` node holding a space and a hard line break one holding a newline, since oxa.dev has no break node. Everything else is silently ignored: block quotes, preformatted blocks, images, tables, lists, links, footnotes, definition lists, and captions. No half-formed JSON, no silent guesses.
 
 ## Related
 
