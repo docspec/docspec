@@ -325,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn softbreak_and_linebreak_dropped() {
+    fn softbreak_becomes_space_and_linebreak_becomes_newline() {
         let v = run(vec![
             start_document(),
             start_paragraph(),
@@ -345,12 +345,25 @@ mod tests {
                     "type": "Paragraph",
                     "children": [
                         {"type": "Text", "value": "a"},
+                        {"type": "Text", "value": " "},
                         {"type": "Text", "value": "b"},
+                        {"type": "Text", "value": "\n"},
                         {"type": "Text", "value": "c"}
                     ]
                 }]
             })
         );
+    }
+
+    #[test]
+    fn breaks_outside_block_are_ignored() {
+        let v = run(vec![
+            start_document(),
+            Event::SoftBreak,
+            Event::LineBreak,
+            end_doc(),
+        ]);
+        assert_eq!(v, json!({"type": "Document", "children": []}));
     }
 
     #[test]
