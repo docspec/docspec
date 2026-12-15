@@ -120,4 +120,45 @@ mod tests {
             " INFO docspec_http::tracing_init::tests: hello answer=42\n"
         );
     }
+
+    /// Removes ANSI colour sequences (`ESC [ ... m`), which the terminal layer
+    /// writes or not depending on `NO_COLOR` and the `ansi` feature.
+    fn strip_ansi(text: &str) -> String {
+        let mut plain = String::new();
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            if c == '\u{1b}' {
+                chars.by_ref().find(|&end| end == 'm');
+            } else {
+                plain.push(c);
+            }
+        }
+        plain
+    }
+
+    #[test]
+    fn terminal_output_is_the_multi_line_pretty_format() {
+        let buffer = Buffer::default();
+        let writer = buffer.clone();
+        let subscriber =
+            tracing_subscriber::registry().with(fmt_layer(move || writer.clone(), true));
+        let line = line!() + 2;
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!(answer = 42, "hello");
+            tracing::debug!("below the INFO level");
+        });
+
+        let output = strip_ansi(&String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap());
+        // The first line is an indented timestamp, which changes on every run.
+        let (indent, rest) = output.split_at(2);
+        assert_eq!(indent, "  ");
+        let (_timestamp, rest) = rest.split_once(' ').unwrap();
+        assert_eq!(
+            rest,
+            format!(
+                " INFO docspec_http::tracing_init::tests: hello, answer: 42\n    at {}:{line}\n\n",
+                file!()
+            )
+        );
+    }
 }
