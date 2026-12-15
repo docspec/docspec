@@ -13,6 +13,20 @@ fmt-check:
 clippy:
     cargo clippy --workspace --all-targets -- -D warnings
 
+# Lint and doc-test each docspec feature selection on its own (the CI `features` job)
+features:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for features in \
+        "" markdown html docx odt json \
+        blocknote-writer oxa-writer html-writer pandoc-native-writer markdown-writer \
+        docx,markdown-writer all-readers all-writers full
+    do
+        echo "== --no-default-features --features '$features'"
+        cargo clippy -p docspec --no-default-features --features "$features" --all-targets -- -D warnings
+        cargo test --doc -p docspec --no-default-features --features "$features"
+    done
+
 # Build the entire workspace
 build:
     cargo build --workspace

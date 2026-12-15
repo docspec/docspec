@@ -138,7 +138,7 @@ impl AnyReader {
     {
         #[cfg(not(reader))]
         {
-            let _ = reader;
+            drop(reader);
             match format {}
         }
         #[cfg(reader)]
