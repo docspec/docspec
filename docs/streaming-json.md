@@ -64,7 +64,7 @@ Pass 2 then emits `StartDocument`, `StartHeading { level: 2 }`, `Text("Hi")`, `E
 
 Details that matter:
 
-- **Records are sparse.** Input that writes `type` first records nothing, so memory stays constant. Sorted input records one header per container node; text nodes never need one, because `"type"` sorts before `"value"`.
+- **Records are sparse.** Input that writes every header key (`type`, and `level` for a heading) before `children` and `value` records nothing, so memory stays constant. `type` first is not enough on its own: `{"type": "Heading", "children": [], "level": 2}` still needs a record, because `level` follows the content. Sorted input records one header per container node; text nodes never need one, because `"type"` sorts before `"value"`.
 - **Records are sorted once.** Nodes close child-first but pass 2 meets them parent-first, so pass 1 sorts its records by ordinal before it finishes.
 - **Dropped nodes are walked, not skipped.** A node of unknown type is dropped with its children, but pass 2 still walks the subtree so that the ordinals inside it stay in step with pass 1.
 - **Limits.** Pass 1 rejects input with more than `MAX_DEFERRED_HEADERS` (1,000,000) records, and every parser enforces a JSON nesting depth of 128.
@@ -81,7 +81,7 @@ The two passes need different things from a parser. Pass 1 only needs the struct
 | [serde_json](https://github.com/serde-rs/json) | visitor callbacks | pass 1 | `DeserializeSeed` visitors that only look at node keys; serde has no pull API to stream pass 2 with |
 | [json-event-parser](https://github.com/oxigraph/json-event-parser) | pull, one event per token | pass 1 and 2 | 49-line adapter to a shared token stream |
 | [actson](https://github.com/michel-kraemer/actson-rs) | push parser with a feeder | pass 1 and 2 | 70-line adapter: refill the feeder on `NeedMoreInput`, read values with `current_str()` |
-| Hand-written scanner | byte scanner using [memchr](https://github.com/BurntSushi/memchr) | pass 1 only | Follows only nesting, quotes and key names; does not validate or unescape |
+| Hand-written scanner | byte scanner using [memchr](https://github.com/BurntSushi/memchr) | pass 1 only | Follows only nesting, quotes and key names; does not validate or unescape, so an escaped key such as `"\u0074ype"` is not recognised as `type` and pass 1 rejects the node as having no `type` |
 
 json-event-parser, actson and the scanner all produce a flat stream of tokens (start and end of object and array, key, string, number, literal). Pass 1 and pass 2 are each written once against a small `Tokens` trait, so those three parsers share all of the reader's logic: key handling, header parsing, the depth limit and the event state machine.
 
@@ -162,7 +162,7 @@ The smaller buffer is never slower, and 18% faster on the dense short-text docum
 
 ## 7. What We Learned
 
-- **Memory does not depend on the parser.** Every parser works in kilobytes, independent of document size. The only thing that grows is the record list for out-of-order nodes, and it is the same for every parser.
+- **Memory does not depend on the parser.** Every parser works in kilobytes, independent of document size. The only thing that grows with the document is the record list for out-of-order nodes, and it is the same for every parser. Separately, each text value is copied whole into one `Text` event, so memory also grows with the largest single string value, even when no records are stored; the test documents only have short ones.
 - **The record cap is too low.** The 100 MB sorted document needed 750,001 records, so a sorted document of about 133 MB would hit the 1,000,000 cap while using only about 16 MB. Records take 16 bytes and `Vec` doubling rounds the allocation up to 16 MB; 8-byte records and `shrink_to_fit` would bring it to about 6 MB, and the cap should rise or be expressed in bytes.
 - **Cost per token dominates.** Every parser slows down per megabyte on the short-text document, where tokens are denser.
 - **struson pays for its error messages.** It tracks the JSON path (`$.children[3]`) for errors; turning that off made a plain struson skip about 35% faster. It also needs several calls per token in pass 1 (`has_next`, `peek`, `next_name`, `skip_value`).
@@ -225,6 +225,7 @@ json-event-parser has few stars but many downloads: it is maintained by the Oxig
 - Malformed input is rejected before the first event, with a line and column.
 - It has the cleanest adapter and the leanest memory, at about 1.1 s per 100 MB.
 - It is one dependency with no dependencies of its own.
+- One limit to weigh against your inputs: the prototype's adapter keeps the parser's default 16 MiB buffer, so a document with a single token larger than that, such as one very long text value, fails in pass 1. `with_max_buffer_size` changes the limit.
 
 If error messages with a JSON path matter more, use struson for both passes instead (about 1.4 s per 100 MB).
 
