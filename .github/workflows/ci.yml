@@ -31,12 +31,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       # One reader or writer at a time, plus none at all, catches the conditions that go
       # stale without paying for the whole feature powerset. Tests and doc examples carry
       # their own feature conditions and go stale the same way, hence `--all-targets` and
       # the separate `--doc` run: `--all-targets` does not build doctests.
-      - name: Check each feature selection on its own
+      # Clippy, not `cargo check`: the workspace clippy job builds with every feature on, so
+      # code that exists only in a trimmed build is linted nowhere else.
+      - name: Lint each feature selection on its own
         run: |
           set -euo pipefail
           for features in \
@@ -45,7 +49,7 @@ jobs:
             docx,markdown-writer all-readers all-writers full
           do
             echo "::group::--no-default-features --features '$features'"
-            cargo check -p docspec --no-default-features --features "$features" --all-targets
+            cargo clippy -p docspec --no-default-features --features "$features" --all-targets -- -D warnings
             cargo test --doc -p docspec --no-default-features --features "$features"
             echo "::endgroup::"
           done
