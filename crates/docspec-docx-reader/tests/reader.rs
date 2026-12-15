@@ -4307,8 +4307,57 @@ mod events {
     }
 
     #[test]
-    fn hyperlink_rid_supersedes_anchor() {
+    fn hyperlink_rid_target_keeps_anchor_as_fragment() {
         let document_xml = hyperlink_text_document(r#"r:id="rId1" w:anchor="section1""#);
+        let rels_xml = document_hyperlink_rels(
+            TRANSITIONAL_HYPERLINK_TYPE,
+            "https://example.com",
+            "External",
+        );
+        let events = hyperlink_events(&document_xml, Some(&rels_xml));
+        assert_eq!(
+            events,
+            expected_link_events("https://example.com#section1", None)
+        );
+    }
+
+    #[test]
+    fn hyperlink_anchor_with_xml_entity_is_decoded() {
+        let rels_xml = document_hyperlink_rels(
+            TRANSITIONAL_HYPERLINK_TYPE,
+            "https://example.com",
+            "External",
+        );
+        let with_rid = hyperlink_text_document(r#"r:id="rId1" w:anchor="a&amp;b""#);
+        assert_eq!(
+            hyperlink_events(&with_rid, Some(&rels_xml)),
+            expected_link_events("https://example.com#a&b", None)
+        );
+        let anchor_only = hyperlink_text_document(r#"w:anchor="a&amp;b""#);
+        assert_eq!(
+            hyperlink_events(&anchor_only, None),
+            expected_link_events("#a&b", None)
+        );
+    }
+
+    #[test]
+    fn hyperlink_target_with_fragment_ignores_anchor() {
+        let document_xml = hyperlink_text_document(r#"r:id="rId1" w:anchor="section1""#);
+        let rels_xml = document_hyperlink_rels(
+            TRANSITIONAL_HYPERLINK_TYPE,
+            "https://example.com#top",
+            "External",
+        );
+        let events = hyperlink_events(&document_xml, Some(&rels_xml));
+        assert_eq!(
+            events,
+            expected_link_events("https://example.com#top", None)
+        );
+    }
+
+    #[test]
+    fn hyperlink_empty_anchor_with_rid_emits_bare_target() {
+        let document_xml = hyperlink_text_document(r#"r:id="rId1" w:anchor="""#);
         let rels_xml = document_hyperlink_rels(
             TRANSITIONAL_HYPERLINK_TYPE,
             "https://example.com",

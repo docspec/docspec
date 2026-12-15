@@ -553,14 +553,21 @@ impl DocumentReader {
         }
 
         let rid = read_attribute(tag, b"r:id");
-        let anchor = read_attribute(tag, b"w:anchor");
+        let anchor = read_decoded_attribute(tag, b"w:anchor").filter(|a| !a.is_empty());
         let title = read_decoded_attribute(tag, b"w:tooltip");
 
-        let href = if let Some(rid_val) = rid {
-            self.package.hyperlink_target(&rid_val)?
-        } else {
-            let anchor_val = anchor.filter(|a| !a.is_empty())?;
-            format!("#{anchor_val}")
+        // Word stores the part after `#` of an external address in `w:anchor`,
+        // so it is appended to the `r:id` target rather than ignored.
+        let href = match (rid, anchor) {
+            (Some(rid_val), anchor) => {
+                let target = self.package.hyperlink_target(&rid_val)?;
+                match anchor {
+                    Some(anchor_val) if !target.contains('#') => format!("{target}#{anchor_val}"),
+                    _ => target,
+                }
+            }
+            (None, Some(anchor_val)) => format!("#{anchor_val}"),
+            (None, None) => return None,
         };
 
         Some((href, title))
