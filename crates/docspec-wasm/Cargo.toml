@@ -17,7 +17,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 wasm-bindgen = "0.2"
 docspec-core = { workspace = true }
-docspec = { workspace = true, features = ["markdown", "blocknote"] }
+docspec = { workspace = true, features = ["all-readers", "all-writers"] }
 
 [dev-dependencies]
 docspec-test-utils = { workspace = true }
