@@ -5,8 +5,8 @@
 //! `DocSpec` event streams into `oxa.dev` JSON format.
 //!
 //! **Experimental.** This writer emits paragraphs, headings, thematic breaks and their
-//! text, and nothing else. Lists, tables, links, images and text styles are silently
-//! dropped. Do not rely on it where fidelity matters.
+//! text, and nothing else. Bold text becomes `Strong`. Lists, tables, links, images and
+//! other text styles are silently dropped. Do not rely on it where fidelity matters.
 //!
 //! # Design
 //!
@@ -19,6 +19,8 @@
 //! - `StartParagraph` / `EndParagraph` — paragraph blocks
 //! - `StartHeading` / `EndHeading` — heading blocks, levels above 6 clamped to 6
 //! - `ThematicBreak` — section separator between blocks
+//! - `StartTextStyle` / `EndTextStyle` — `Bold` becomes `Strong`; other kinds are
+//!   transparent and keep their text
 //! - `Text` — inline text content
 //!
 //! # Example
@@ -49,7 +51,7 @@
 
 use std::io::Write;
 
-use docspec_core::{Event, EventSink, Result};
+use docspec_core::{Event, EventSink, Result, TextStyleKind};
 use docspec_json::{JsonEmitter, StrusonBackend};
 
 /// Streaming writer that converts a `DocSpec` event stream into `oxa.dev` JSON.
@@ -60,13 +62,24 @@ use docspec_json::{JsonEmitter, StrusonBackend};
 /// - `StartParagraph` / `EndParagraph`
 /// - `StartHeading` / `EndHeading`
 /// - `ThematicBreak`
-/// - `Text` (content only, styles dropped)
+/// - `StartTextStyle` / `EndTextStyle` (`Bold` only; other kinds keep their text)
+/// - `Text`
 ///
 /// All other events are silently ignored (no error, no panic).
 pub struct OxaWriter<W: Write> {
     document_open: bool,
     in_block: bool,
     json: JsonEmitter<StrusonBackend<W>>,
+    /// One entry per open `StartTextStyle`: whether it opened an OXA node.
+    styles: Vec<bool>,
+}
+
+/// The OXA inline node type for a text style, or `None` when OXA has no node for it.
+fn oxa_style(kind: &TextStyleKind) -> Option<&'static str> {
+    match kind {
+        TextStyleKind::Bold => Some("Strong"),
+        _ => None,
+    }
 }
 
 impl<W: Write> OxaWriter<W> {
@@ -74,6 +87,13 @@ impl<W: Write> OxaWriter<W> {
     fn close_block(&mut self) -> Result<()> {
         if !self.in_block {
             return Ok(());
+        }
+        // Close style nodes a malformed stream left open, so the JSON stays valid.
+        while let Some(opened) = self.styles.pop() {
+            if opened {
+                self.json.close_array()?;
+                self.json.close_object()?;
+            }
         }
         self.json.close_array()?;
         self.json.close_object()?;
@@ -89,6 +109,7 @@ impl<W: Write> OxaWriter<W> {
             document_open: false,
             in_block: false,
             json: JsonEmitter::new(StrusonBackend::new(writer)),
+            styles: Vec::new(),
         }
     }
 }
@@ -149,6 +170,26 @@ impl<W: Write> EventSink for OxaWriter<W> {
                     return Ok(());
                 }
                 self.json.object(|j| j.key("type").value("ThematicBreak"))
+            }
+            Event::StartTextStyle { kind, .. } => {
+                if !self.in_block {
+                    return Ok(());
+                }
+                let node = oxa_style(&kind);
+                self.styles.push(node.is_some());
+                if let Some(node) = node {
+                    self.json.open_object()?;
+                    self.json.key("type").value(node)?;
+                    self.json.key("children").open_array()?;
+                }
+                Ok(())
+            }
+            Event::EndTextStyle => {
+                if self.styles.pop() == Some(true) {
+                    self.json.close_array()?;
+                    self.json.close_object()?;
+                }
+                Ok(())
             }
             Event::Text { content } => {
                 if !self.in_block {

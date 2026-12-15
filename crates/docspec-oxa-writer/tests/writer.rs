@@ -512,7 +512,7 @@ mod tests {
             start_document(),
             start_paragraph(),
             Event::StartTextStyle {
-                kind: TextStyleKind::Bold,
+                kind: TextStyleKind::Code,
                 id: None,
             },
             text("x"),
@@ -530,5 +530,94 @@ mod tests {
         let styled_output = run_raw(styled_events);
         let unstyled_output = run_raw(unstyled_events);
         assert_eq!(styled_output, unstyled_output);
+    }
+
+    fn style(kind: TextStyleKind) -> Event {
+        Event::StartTextStyle { kind, id: None }
+    }
+
+    fn para(children: &Value) -> Value {
+        json!({
+            "type": "Document",
+            "children": [{"type": "Paragraph", "children": children}]
+        })
+    }
+
+    #[test]
+    fn bold_text_becomes_strong() {
+        let v = run(vec![
+            start_document(),
+            start_paragraph(),
+            text("a "),
+            style(TextStyleKind::Bold),
+            text("b"),
+            Event::EndTextStyle,
+            text(" c"),
+            end_para(),
+            end_doc(),
+        ]);
+        assert_eq!(
+            v,
+            para(&json!([
+                {"type": "Text", "value": "a "},
+                {"type": "Strong", "children": [{"type": "Text", "value": "b"}]},
+                {"type": "Text", "value": " c"}
+            ]))
+        );
+    }
+
+    #[test]
+    fn strong_nested_in_transparent_style() {
+        let v = run(vec![
+            start_document(),
+            start_paragraph(),
+            style(TextStyleKind::Underline),
+            text("a"),
+            style(TextStyleKind::Bold),
+            text("b"),
+            Event::EndTextStyle,
+            text("c"),
+            Event::EndTextStyle,
+            end_para(),
+            end_doc(),
+        ]);
+        assert_eq!(
+            v,
+            para(&json!([
+                {"type": "Text", "value": "a"},
+                {"type": "Strong", "children": [{"type": "Text", "value": "b"}]},
+                {"type": "Text", "value": "c"}
+            ]))
+        );
+    }
+
+    #[test]
+    fn style_outside_block_is_ignored() {
+        let v = run(vec![
+            start_document(),
+            style(TextStyleKind::Bold),
+            Event::EndTextStyle,
+            end_doc(),
+        ]);
+        assert_eq!(v, json!({"type": "Document", "children": []}));
+    }
+
+    #[test]
+    fn unclosed_styles_are_closed_with_their_block() {
+        let v = run(vec![
+            start_document(),
+            start_paragraph(),
+            style(TextStyleKind::Bold),
+            style(TextStyleKind::Underline),
+            text("a"),
+            end_para(),
+            end_doc(),
+        ]);
+        assert_eq!(
+            v,
+            para(&json!([
+                {"type": "Strong", "children": [{"type": "Text", "value": "a"}]}
+            ]))
+        );
     }
 }
