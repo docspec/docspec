@@ -87,6 +87,7 @@ cargo run -p docspec-cli -- http --host 0.0.0.0 --port 8080
 ```bash
 just wasm          # wasm-pack build --dev --target web crates/docspec-wasm
 just wasm-release  # the optimized build
+just wasm-smoke    # build for Node and convert a DOCX inside the .wasm (needs Node)
 ```
 
 The output bundle lands in `crates/docspec-wasm/pkg/`.

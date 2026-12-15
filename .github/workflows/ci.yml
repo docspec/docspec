@@ -50,6 +50,26 @@ jobs:
             echo "::endgroup::"
           done
 
+  wasm:
+    name: WASM build and Node smoke test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - run: cargo check -p docspec-wasm --target wasm32-unknown-unknown
+      - run: cargo install wasm-pack --version 0.14.0 --locked
+      # The same two commands as `just wasm-smoke`.
+      - run: wasm-pack build --release --target nodejs --out-dir pkg-node crates/docspec-wasm
+      - run: node scripts/wasm/smoke.cjs
+
   clippy:
     runs-on: ubuntu-latest
     permissions:

@@ -64,6 +64,11 @@ wasm:
 wasm-release:
     wasm-pack build --release --target web crates/docspec-wasm
 
+# Build the WASM artifact for Node and convert a DOCX inside it
+wasm-smoke:
+    wasm-pack build --release --target nodejs --out-dir pkg-node crates/docspec-wasm
+    node scripts/wasm/smoke.cjs
+
 # Clean build artifacts
 clean:
     cargo clean
