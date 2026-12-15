@@ -5,9 +5,9 @@
 //! `DocSpec` event streams into `oxa.dev` JSON format.
 //!
 //! **Experimental.** This writer emits paragraphs, headings, thematic breaks and their
-//! text, and nothing else. Bold, italic and subscript text become `Strong`, `Emphasis`
-//! and `Subscript`. Lists, tables, links, images and other text styles are silently
-//! dropped. Do not rely on it where fidelity matters.
+//! text (line breaks included), and nothing else. Bold, italic, subscript and superscript
+//! text become `Strong`, `Emphasis`, `Subscript` and `Superscript`. Lists, tables, links,
+//! images and other text styles are silently dropped. Do not rely on it where fidelity matters.
 //!
 //! # Design
 //!
@@ -21,9 +21,10 @@
 //! - `StartHeading` / `EndHeading` — heading blocks, levels above 6 clamped to 6
 //! - `ThematicBreak` — section separator between blocks
 //! - `StartTextStyle` / `EndTextStyle` — `Bold` becomes `Strong`; `Italic` becomes
-//!   `Emphasis`; `Subscript` becomes `Subscript`; other kinds are transparent and keep
-//!   their text
+//!   `Emphasis`; `Subscript` becomes `Subscript`; `Superscript` becomes `Superscript`;
+//!   other kinds are transparent and keep their text
 //! - `Text` — inline text content
+//! - `SoftBreak` / `LineBreak` — a `Text` node holding a space or a newline (oxa has no break node)
 //!
 //! # Example
 //!
@@ -64,9 +65,10 @@ use docspec_json::{JsonEmitter, StrusonBackend};
 /// - `StartParagraph` / `EndParagraph`
 /// - `StartHeading` / `EndHeading`
 /// - `ThematicBreak`
-/// - `StartTextStyle` / `EndTextStyle` (`Bold`, `Italic` and `Subscript` only; other kinds
-///   keep their text)
+/// - `StartTextStyle` / `EndTextStyle` (`Bold`, `Italic`, `Subscript` and `Superscript` only;
+///   other kinds keep their text)
 /// - `Text`
+/// - `SoftBreak` / `LineBreak` (written as `Text` holding a space or a newline)
 ///
 /// All other events are silently ignored (no error, no panic).
 pub struct OxaWriter<W: Write> {
@@ -83,6 +85,7 @@ fn oxa_style(kind: &TextStyleKind) -> Option<&'static str> {
         TextStyleKind::Bold => Some("Strong"),
         TextStyleKind::Italic => Some("Emphasis"),
         TextStyleKind::Subscript => Some("Subscript"),
+        TextStyleKind::Superscript => Some("Superscript"),
         _ => None,
     }
 }
@@ -203,6 +206,21 @@ impl<W: Write> EventSink for OxaWriter<W> {
                 self.json.object(|j| {
                     j.key("type").value("Text")?;
                     j.key("value").value(content.as_str())
+                })
+            }
+            Event::SoftBreak | Event::LineBreak => {
+                if !self.in_block {
+                    return Ok(());
+                }
+                // oxa has no break node, so write the separator as text, like the BlockNote writer.
+                let value = if matches!(event, Event::SoftBreak) {
+                    " "
+                } else {
+                    "\n"
+                };
+                self.json.object(|j| {
+                    j.key("type").value("Text")?;
+                    j.key("value").value(value)
                 })
             }
             // Every other event is unsupported by this writer and ignored.
