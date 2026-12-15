@@ -110,8 +110,10 @@ fn http_subcommand_binds_and_serves_health() {
 
 /// Kills and reaps the wrapped child on drop, so a panicking test does not leak
 /// a running server.
+#[cfg(all(feature = "http", unix))]
 struct KillOnDrop(std::process::Child);
 
+#[cfg(all(feature = "http", unix))]
 impl Drop for KillOnDrop {
     fn drop(&mut self) {
         drop(self.0.kill());
