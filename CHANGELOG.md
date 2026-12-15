@@ -12,6 +12,35 @@ For pre-1.5.0 history of individual crates, see git tags matching
 
 ## [Unreleased]
 
+## [2.0.0-rc.5](https://github.com/docspec/docspec/compare/v2.0.0-rc.4...v2.0.0-rc.5) - 2026-12-15
+
+### Added
+
+- *(oxa-writer)* write soft and hard line breaks as text
+- *(oxa-writer)* write superscript text
+- *(oxa-writer)* write subscript text
+- *(oxa-writer)* write italic text as Emphasis
+- *(oxa-writer)* write bold text as Strong
+
+### Fixed
+
+- *(odt-reader)* clamp heading levels above 9
+- *(docx-reader)* keep the w:anchor fragment on external hyperlinks
+- *(docx-reader)* reject '+' in hex colour and symbol values
+
+### Other
+
+- *(features)* run clippy on every docspec feature selection
+- Merge pull request #704 from docspec/refactor/blocknote-writer-dead-code
+- *(writers)* assert exact values in four writer tests
+- *(blocknote-writer)* remove no-op helpers and an unreachable schema entry
+- *(blocknote-writer)* correct list item and blockquote nesting in crate docs
+- Merge pull request #697 from docspec/fix/docx-hex-plus-sign
+- Merge pull request #701 from docspec/test/http-internal-exact-messages
+- Merge pull request #700 from docspec/docs/drop-min-ident-chars-claim
+- *(http)* assert exact Internal messages in conversion tests
+- *(standards)* drop the unenforced min_ident_chars claim
+
 ## [2.0.0-rc.4](https://github.com/docspec/docspec/compare/v2.0.0-rc.3...v2.0.0-rc.4) - 2026-12-15
 
 ### Added
