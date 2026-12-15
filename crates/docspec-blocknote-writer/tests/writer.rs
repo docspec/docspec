@@ -14,7 +14,7 @@
 #[cfg(test)]
 mod tests {
     use std::io::Write;
-    use std::sync::Arc;
+    use std::rc::Rc;
 
     use docspec_blocknote_writer::BlockNoteWriter;
     use docspec_core::{
@@ -1987,7 +1987,7 @@ mod tests {
 
     #[test]
     fn image_with_asset_provider_success() {
-        let handle = Arc::new(MockAssetHandle::new(
+        let handle = Rc::new(MockAssetHandle::new(
             "img1",
             "image/png",
             &[0x89, 0x50, 0x4E, 0x47],
@@ -2028,7 +2028,7 @@ mod tests {
 
     #[test]
     fn image_with_asset_not_found_content_type() {
-        let handle = Arc::new(MockAssetHandle::unknown_content_type("missing"));
+        let handle = Rc::new(MockAssetHandle::unknown_content_type("missing"));
         let mut buf = Vec::<u8>::new();
         let mut writer = StackTrackingSink::new(BlockNoteWriter::new(&mut buf));
         let start_result = writer.handle_event(Event::StartDocument {
@@ -2050,7 +2050,7 @@ mod tests {
 
     #[test]
     fn image_with_asset_stream_io_error() {
-        let handle = Arc::new(MockAssetHandle::failing("img1", "image/png"));
+        let handle = Rc::new(MockAssetHandle::failing("img1", "image/png"));
         let mut buf = Vec::<u8>::new();
         let mut writer = StackTrackingSink::new(BlockNoteWriter::new(&mut buf));
         let start_result = writer.handle_event(Event::StartDocument {
@@ -2074,7 +2074,7 @@ mod tests {
     fn writer_not_poisoned_after_mid_stream_error() {
         use docspec_core::{Event, EventSink as _, ImageSource};
 
-        let handle = Arc::new(MockAssetHandle::failing("img1", "image/png"));
+        let handle = Rc::new(MockAssetHandle::failing("img1", "image/png"));
         let mut buf = Vec::<u8>::new();
         let mut writer = StackTrackingSink::new(BlockNoteWriter::new(&mut buf));
 
@@ -2108,7 +2108,7 @@ mod tests {
         let json = run_events(&[
             start_document(),
             Event::Image {
-                source: ImageSource::Asset(Arc::new(MockAssetHandle::new(
+                source: ImageSource::Asset(Rc::new(MockAssetHandle::new(
                     "photo",
                     "image/jpeg",
                     &[0xFF, 0xD8, 0xFF],
@@ -2138,7 +2138,7 @@ mod tests {
         let json = run_events(&[
             start_document(),
             Event::Image {
-                source: ImageSource::Asset(Arc::new(MockAssetHandle::new(
+                source: ImageSource::Asset(Rc::new(MockAssetHandle::new(
                     "empty",
                     "image/png",
                     &[],
@@ -2168,7 +2168,7 @@ mod tests {
         let json = run_events(&[
             start_document(),
             Event::Image {
-                source: ImageSource::Asset(Arc::new(MockAssetHandle::new(
+                source: ImageSource::Asset(Rc::new(MockAssetHandle::new(
                     "img1",
                     "image/png",
                     &[0x89, 0x50, 0x4E, 0x47],
@@ -2210,7 +2210,7 @@ mod tests {
 
     #[test]
     fn asset_image_same_id_twice() {
-        let handle: Arc<dyn AssetHandle> = Arc::new(MockAssetHandle::new(
+        let handle: Rc<dyn AssetHandle> = Rc::new(MockAssetHandle::new(
             "img1",
             "image/png",
             &[0x89, 0x50, 0x4E, 0x47],
@@ -2218,14 +2218,14 @@ mod tests {
         let json = run_events(&[
             start_document(),
             Event::Image {
-                source: ImageSource::Asset(Arc::clone(&handle)),
+                source: ImageSource::Asset(Rc::clone(&handle)),
                 alt: None,
                 title: None,
                 decorative: false,
                 id: None,
             },
             Event::Image {
-                source: ImageSource::Asset(Arc::clone(&handle)),
+                source: ImageSource::Asset(Rc::clone(&handle)),
                 alt: None,
                 title: None,
                 decorative: false,
@@ -2260,7 +2260,7 @@ mod tests {
             text("Before"),
             Event::EndParagraph,
             Event::Image {
-                source: ImageSource::Asset(Arc::new(MockAssetHandle::new(
+                source: ImageSource::Asset(Rc::new(MockAssetHandle::new(
                     "img1",
                     "image/png",
                     &[0x89, 0x50, 0x4E, 0x47],
@@ -2299,7 +2299,7 @@ mod tests {
 
     #[test]
     fn image_with_asset_stream_not_found() {
-        let handle = Arc::new(MockAssetHandle::unknown_content_type("img1"));
+        let handle = Rc::new(MockAssetHandle::unknown_content_type("img1"));
         let mut buf = Vec::<u8>::new();
         let mut writer = StackTrackingSink::new(BlockNoteWriter::new(&mut buf));
         let start_result = writer.handle_event(Event::StartDocument {
@@ -4971,7 +4971,7 @@ mod tests {
 
     #[test]
     fn asset_image_in_cell_lifts_as_data_uri_block() {
-        let handle = Arc::new(MockAssetHandle::new(
+        let handle = Rc::new(MockAssetHandle::new(
             "png1",
             "image/png",
             &[0x89, 0x50, 0x4E, 0x47],
@@ -8677,7 +8677,7 @@ mod tests {
             .map(|i: usize| u8::try_from(i.rem_euclid(256)).unwrap_or(0))
             .collect();
         let payload_len = payload.len();
-        let handle = Arc::new(MockAssetHandle::new("big", "image/png", &payload));
+        let handle = Rc::new(MockAssetHandle::new("big", "image/png", &payload));
         let mut counting = CountingWriter {
             inner: Vec::new(),
             max_single_write: 0,

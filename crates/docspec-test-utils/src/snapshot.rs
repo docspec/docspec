@@ -255,7 +255,7 @@ mod tests {
 
     use std::io::Cursor;
 
-    use std::sync::Arc;
+    use std::rc::Rc;
 
     use docspec_core::{EventSource, ImageSource};
     use docspec_docx_reader::DocxReader;
@@ -488,7 +488,7 @@ mod tests {
             format!("{mock:?}"),
             "MockAssetHandle(test://no-content-type)"
         );
-        let handle: Arc<dyn docspec_core::AssetHandle> = Arc::new(mock);
+        let handle: Rc<dyn docspec_core::AssetHandle> = Rc::new(mock);
         let source = ImageSource::Asset(handle);
         let desc = describe_asset(&source);
         assert_eq!(desc.content_type, "unknown");
@@ -502,7 +502,7 @@ mod tests {
 
     #[test]
     fn describe_asset_panics_when_stream_to_fails() {
-        let handle: Arc<dyn docspec_core::AssetHandle> = Arc::new(MockAssetHandle {
+        let handle: Rc<dyn docspec_core::AssetHandle> = Rc::new(MockAssetHandle {
             asset_id: "test://failing-stream".to_owned(),
             content_type: Some("image/png".to_owned()),
             should_err_on_stream: true,

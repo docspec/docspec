@@ -13,7 +13,7 @@
 mod fixture;
 
 use std::io::Cursor;
-use std::sync::Arc;
+use std::rc::Rc;
 
 use docspec_core::{AssetHandle, Error, Event, EventSource as _, ImageSource};
 use docspec_docx_reader::DocxReader;
@@ -43,7 +43,7 @@ impl AssetHandle for StubHandle {
     }
 }
 fn asset_source(id: &str) -> ImageSource {
-    ImageSource::Asset(Arc::new(StubHandle(id.to_string())))
+    ImageSource::Asset(Rc::new(StubHandle(id.to_string())))
 }
 
 fn doc_rels(body: &str) -> String {

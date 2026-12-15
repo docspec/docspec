@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn image_source_asset_clone() {
-        let source = ImageSource::Asset(std::sync::Arc::new(TestAssetHandle {
+        let source = ImageSource::Asset(std::rc::Rc::new(TestAssetHandle {
             asset_id: "img_001".to_string(),
             content_type: None,
         }));
@@ -172,7 +172,7 @@ mod tests {
 
     #[test]
     fn image_source_partial_eq_via_asset_id() {
-        use std::sync::Arc;
+        use std::rc::Rc;
         #[derive(Debug)]
         struct H(String);
         impl docspec_core::AssetHandle for H {
@@ -186,9 +186,9 @@ mod tests {
                 &self.0
             }
         }
-        let a = ImageSource::Asset(Arc::new(H("x".into())));
-        let b = ImageSource::Asset(Arc::new(H("x".into())));
-        let c = ImageSource::Asset(Arc::new(H("y".into())));
+        let a = ImageSource::Asset(Rc::new(H("x".into())));
+        let b = ImageSource::Asset(Rc::new(H("x".into())));
+        let c = ImageSource::Asset(Rc::new(H("y".into())));
         let u = ImageSource::Uri { uri: "x".into() };
         assert_eq!(a, b);
         assert_ne!(a, c);
@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn image_source_variants() {
-        let asset = ImageSource::Asset(std::sync::Arc::new(TestAssetHandle {
+        let asset = ImageSource::Asset(std::rc::Rc::new(TestAssetHandle {
             asset_id: "id1".to_string(),
             content_type: None,
         }));

@@ -89,7 +89,7 @@ pub struct HtmlReader {
     /// Queue of `DocSpec` events to emit.
     queue: VecDeque<Event>,
     /// The html5gum tokenizer iterator.
-    tokens: Tokenizer<IoReader<Box<dyn Read + Send>>>,
+    tokens: Tokenizer<IoReader<Box<dyn Read>>>,
 }
 
 impl HtmlReader {
@@ -98,7 +98,7 @@ impl HtmlReader {
         self.queue.pop_front()
     }
 
-    fn from_boxed_reader(reader: Box<dyn Read + Send>) -> Self {
+    fn from_boxed_reader(reader: Box<dyn Read>) -> Self {
         Self {
             in_paragraph: false,
             phase: Phase::NotStarted,
@@ -122,9 +122,9 @@ impl HtmlReader {
     #[inline]
     pub fn from_reader<R>(reader: R) -> Result<Self>
     where
-        R: Read + Seek + Send + 'static,
+        R: Read + Seek + 'static,
     {
-        let boxed: Box<dyn Read + Send> = Box::new(reader);
+        let boxed: Box<dyn Read> = Box::new(reader);
         Ok(Self::from_boxed_reader(boxed))
     }
 
@@ -140,7 +140,7 @@ impl HtmlReader {
     #[must_use]
     pub fn from_str(input: &str) -> Self {
         let bytes: Vec<u8> = input.as_bytes().to_vec();
-        let reader: Box<dyn Read + Send> = Box::new(Cursor::new(bytes));
+        let reader: Box<dyn Read> = Box::new(Cursor::new(bytes));
         Self::from_boxed_reader(reader)
     }
 
@@ -251,19 +251,5 @@ impl EventSource for HtmlReader {
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod send_static_assertions {
-    fn assert_send_static<T>()
-    where
-        T: Send + 'static,
-    {
-    }
-
-    #[test]
-    fn html_reader_is_send_static() {
-        assert_send_static::<crate::HtmlReader>();
     }
 }

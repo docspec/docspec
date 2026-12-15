@@ -3,7 +3,7 @@
 use std::fs::File;
 use std::io::{Cursor, Read, Seek};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::{cell::RefCell, rc::Rc};
 
 use docspec_core::{Error, Result};
 use zip::result::ZipError;
@@ -23,9 +23,9 @@ type PackageContents = (
     crate::numbering::MinimalNumbering,
     HyperlinkMap,
     ImageMap,
-    Arc<ContentTypes>,
-    Arc<Mutex<ZipArchive<Box<dyn ReadSeek + 'static>>>>,
-    Box<dyn Read + Send>,
+    Rc<ContentTypes>,
+    Rc<RefCell<ZipArchive<Box<dyn ReadSeek + 'static>>>>,
+    Box<dyn Read>,
 );
 
 /// Opens a DOCX ZIP archive, loads `styles.xml` and `numbering.xml` from the package
@@ -34,7 +34,7 @@ type PackageContents = (
 /// main document part.
 pub fn open_package<R>(reader: R) -> Result<PackageContents>
 where
-    R: Read + Seek + Send + 'static,
+    R: Read + Seek + 'static,
 {
     let mut archive = open_archive(reader)?;
 
@@ -55,8 +55,8 @@ where
         .read_to_end(&mut document_xml_bytes)
         .map_err(Error::from)?;
 
-    let content_types_arc = Arc::new(content_types);
-    let archive_arc = Arc::new(Mutex::new(archive));
+    let content_types_arc = Rc::new(content_types);
+    let archive_arc = Rc::new(RefCell::new(archive));
 
     Ok((
         style_list,
@@ -82,8 +82,8 @@ pub(crate) fn open_package_from_path(path: &Path) -> Result<PackageContents> {
 
     let streaming = StreamingArchive::open(path, &document_path)?;
 
-    let content_types_arc = Arc::new(content_types);
-    let archive_arc = Arc::new(Mutex::new(asset_archive));
+    let content_types_arc = Rc::new(content_types);
+    let archive_arc = Rc::new(RefCell::new(asset_archive));
 
     Ok((
         style_list,

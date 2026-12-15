@@ -17,7 +17,7 @@ const SCRATCH_CAPACITY: usize = 4096;
 
 /// Streaming XML token source for the main document part.
 pub(crate) struct XmlCursor {
-    reader: quick_xml::Reader<BufReader<Box<dyn Read + Send>>>,
+    reader: quick_xml::Reader<BufReader<Box<dyn Read>>>,
     scratch: Vec<u8>,
 }
 
@@ -27,7 +27,7 @@ impl XmlCursor {
     /// End-name checking is disabled because the parser resolves element scope
     /// from its own state and must tolerate the mismatched close tags that real
     /// Word output contains.
-    pub(crate) fn new(mut reader: quick_xml::Reader<BufReader<Box<dyn Read + Send>>>) -> Self {
+    pub(crate) fn new(mut reader: quick_xml::Reader<BufReader<Box<dyn Read>>>) -> Self {
         reader.config_mut().check_end_names = false;
         Self {
             reader,

@@ -433,16 +433,6 @@ mod tests {
     }
 
     #[test]
-    fn send_sync_compile_assertion() {
-        fn assert_send_sync<T>()
-        where
-            T: Send + Sync,
-        {
-        }
-        assert_send_sync::<SkipEmptyBlocks<Replay>>();
-    }
-
-    #[test]
     fn many_consecutive_empty_blocks_do_not_blow_stack() {
         // Stack-safety regression: the previous recursive implementation grew the call
         // stack by ~2 frames per empty block, so a long run could overflow Rust's default

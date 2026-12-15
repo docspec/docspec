@@ -2,10 +2,10 @@
 
 /// A self-contained handle to a single embedded asset.
 ///
-/// Returned by readers inside `ImageSource::Asset(Arc<dyn AssetHandle>)`.
+/// Returned by readers inside `ImageSource::Asset(Rc<dyn AssetHandle>)`.
 /// The handle carries everything needed to resolve content type and stream
 /// bytes — no external provider lookup is required.
-pub trait AssetHandle: Send + Sync + core::fmt::Debug {
+pub trait AssetHandle: core::fmt::Debug {
     /// MIME content type (e.g. `"image/png"`). `None` means unknown.
     fn content_type(&self) -> Option<std::borrow::Cow<'_, str>>;
 

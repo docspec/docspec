@@ -112,7 +112,7 @@ VML images (`<w:pict>` containing `<v:imagedata>`) are also supported, using the
 
 ### Asset Handles
 
-Each `ImageSource::Asset(handle)` carries an `Arc<dyn AssetHandle>` that holds everything needed to resolve the asset. Call methods directly on the handle:
+Each `ImageSource::Asset(handle)` carries an `Rc<dyn AssetHandle>` that holds everything needed to resolve the asset. Call methods directly on the handle:
 
 ```rust,no_run
 use docspec_docx_reader::{DocxReader, EventSource};
