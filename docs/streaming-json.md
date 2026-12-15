@@ -81,11 +81,11 @@ The two passes need different things from a parser. Pass 1 only needs the struct
 | [serde_json](https://github.com/serde-rs/json) | visitor callbacks | pass 1 | `DeserializeSeed` visitors that only look at node keys; serde has no pull API to stream pass 2 with |
 | [json-event-parser](https://github.com/oxigraph/json-event-parser) | pull, one event per token | pass 1 and 2 | 49-line adapter to a shared token stream |
 | [actson](https://github.com/michel-kraemer/actson-rs) | push parser with a feeder | pass 1 and 2 | 70-line adapter: refill the feeder on `NeedMoreInput`, read values with `current_str()` |
-| Hand-written scanner | byte scanner using [memchr](https://github.com/BurntSushi/memchr) | pass 1 only | Follows only nesting, quotes and key names; does not validate or unescape, so an escaped key such as `"\u0074ype"` is not recognised as `type` and pass 1 rejects the node as having no `type` |
+| Hand-written scanner | byte scanner using [memchr](https://github.com/BurntSushi/memchr) | pass 1 only | Follows only nesting, quotes and key names; does not validate or unescape, so an escaped key such as `"\u0074ype"` is not recognised as `type` and pass 1 rejects the node as having no `type`. `type` values are not unescaped either: a node whose header follows its content and whose `type` value contains an escape (`"Head\u0069ng"`) is recorded as an unknown type, and pass 2 then drops it and its children without an error |
 
 json-event-parser, actson and the scanner all produce a flat stream of tokens (start and end of object and array, key, string, number, literal). Pass 1 and pass 2 are each written once against a small `Tokens` trait, so those three parsers share all of the reader's logic: key handling, header parsing, the depth limit and the event state machine.
 
-All fifteen combinations of first and second pass produce identical events on every test document, including sorted and reversed key orders.
+All fifteen combinations of first and second pass produce identical events on every test document, including sorted and reversed key orders. No test document contains escaped keys or `type` values, where the scanner differs.
 
 ## 5. How We Measured
 
@@ -167,7 +167,7 @@ The smaller buffer is never slower, and 18% faster on the dense short-text docum
 - **Cost per token dominates.** Every parser slows down per megabyte on the short-text document, where tokens are denser.
 - **struson pays for its error messages.** It tracks the JSON path (`$.children[3]`) for errors; turning that off made a plain struson skip about 35% faster. It also needs several calls per token in pass 1 (`has_next`, `peek`, `next_name`, `skip_value`).
 - **std's byte-reading fast path needs an owned `BufReader`.** serde_json reads one byte at a time. Passing it `&mut BufReader` lost std's fast path and made serde no faster than struson; wrapping the input in its own `BufReader` brought pass 1 from about 0.59 s to 0.36 s.
-- **Copying strings costs.** json-event-parser and actson copy every string, including text that pass 1 throws away.
+- **Copying strings costs.** actson copies every string, including text that pass 1 throws away; json-event-parser borrows unescaped strings but still UTF-8-validates every one.
 - **The scanner wins by doing less.** It jumps to the end of each string with `memchr2`, and never validates, unescapes or copies. The price is that malformed JSON is only reported by pass 2, after events have gone out, and it needs fuzz testing before anyone relies on it.
 - **actson was the fastest pass 2,** despite being a push parser: its events carry no payload, and values are read from its buffer only when asked for.
 - **A gap in one combination.** With the scanner first and struson second, trailing data after the document is accepted, because the struson pass 2 stops reading when the root object closes.
@@ -223,7 +223,7 @@ json-event-parser has few stars but many downloads: it is maintained by the Oxig
 
 - Both passes share the token code, so they count nodes identically by construction.
 - Malformed input is rejected before the first event, with a line and column.
-- It has the cleanest adapter and the leanest memory, at about 1.1 s per 100 MB.
+- It has the cleanest adapter and memory within a few kilobytes of the leanest (struson), at about 1.1 s per 100 MB.
 - It is one dependency with no dependencies of its own.
 - One limit to weigh against your inputs: the prototype's adapter keeps the parser's default 16 MiB buffer, so a document with a single token larger than that, such as one very long text value, fails in pass 1. `with_max_buffer_size` changes the limit.
 
