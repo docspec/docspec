@@ -464,7 +464,8 @@ mod tests {
     fn write_error_propagates() {
         let mut writer = PandocNativeWriter::new(FailingWriter::new(0));
         let result = writer.handle_event(start_document());
-        assert!(result.is_err());
+        let err = result.expect_err("write to a failing writer must fail");
+        assert_eq!(err.to_string(), "I/O error: simulated write failure");
     }
 
     #[test]

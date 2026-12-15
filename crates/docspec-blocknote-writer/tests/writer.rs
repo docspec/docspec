@@ -2092,13 +2092,15 @@ mod tests {
             decorative: false,
             id: None,
         });
-        assert!(img_result.is_err(), "image with failing stream must fail");
+        let err = img_result.expect_err("image with failing stream must fail");
+        assert_eq!(err.to_string(), "I/O error: mock stream failure");
 
-        let end_result = writer.handle_event(Event::EndDocument);
-        drop(end_result);
-
-        let finish_result = writer.finish();
-        drop(finish_result);
+        writer
+            .handle_event(Event::EndDocument)
+            .expect("EndDocument must still be accepted after the image error");
+        writer
+            .finish()
+            .expect("finish must still succeed after the image error");
     }
 
     #[test]

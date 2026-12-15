@@ -148,7 +148,14 @@
 //! writer.finish()?;
 //!
 //! let json = String::from_utf8(buf)?;
-//! assert!(json.starts_with('['));
+//! assert_eq!(
+//!     json,
+//!     concat!(
+//!         r#"[{"type":"paragraph","content":[{"type":"text","text":"Hello","styles":{}}],"children":[]},"#,
+//!         r#"{"type":"bulletListItem","content":[{"type":"text","text":"First bullet","styles":{}}],"children":[]},"#,
+//!         r#"{"type":"numberedListItem","props":{"start":1},"content":[{"type":"text","text":"Step one","styles":{}}],"children":[]}]"#,
+//!     )
+//! );
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
