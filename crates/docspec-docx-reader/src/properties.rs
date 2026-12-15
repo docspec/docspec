@@ -56,7 +56,10 @@ pub fn parse_alignment(val: &str) -> Option<TextAlignment> {
 /// Returns `None` for `"auto"`, empty strings, non-hex input, or lengths other than 3 or 6.
 pub fn parse_hex_color(val: &str) -> Option<Color> {
     let s = val.strip_prefix('#').unwrap_or(val);
-    // `get` returns `None` off a char boundary, so non-ASCII input falls out as `None` too.
+    // `from_str_radix` accepts a leading `+`; xsd:hexBinary does not.
+    if !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     let chan = |r: Range<usize>| u8::from_str_radix(s.get(r)?, 16).ok();
     match s.len() {
         6 => Some(Color::Rgb {
@@ -179,6 +182,10 @@ pub fn parse_shd(val: Option<&str>, color: Option<&str>, fill: Option<&str>) -> 
 /// Returns `None` for unparseable input or for codepoints that fall outside
 /// the 0x00-0xFF lookup range after PUA stripping.
 pub(crate) fn parse_sym_char(hex: &str) -> Option<u8> {
+    // `from_str_radix` accepts a leading `+`; xsd:hexBinary does not.
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     let raw = u16::from_str_radix(hex, 16).ok()?;
     let stripped = raw.checked_sub(0xF000).unwrap_or(raw);
     u8::try_from(stripped).ok()
@@ -450,6 +457,13 @@ mod tests {
         assert_eq!(parse_hex_color("é1234"), None);
         // `0..2` ends inside `é`, so `str::get` returns `None`.
         assert_eq!(parse_hex_color("1é234"), None);
+    }
+
+    #[test]
+    fn parse_hex_color_rejects_plus_sign() {
+        assert_eq!(parse_hex_color("+1A2B3"), None);
+        assert_eq!(parse_hex_color("1A+B3C"), None);
+        assert_eq!(parse_hex_color("#+1A2B3"), None);
     }
 
     #[test]
@@ -863,6 +877,12 @@ mod tests {
         assert_eq!(parse_sym_char("ZZZZ"), None);
         assert_eq!(parse_sym_char(""), None);
         assert_eq!(parse_sym_char("GH"), None);
+    }
+
+    #[test]
+    fn parse_sym_char_rejects_plus_sign() {
+        assert_eq!(parse_sym_char("+0B7"), None);
+        assert_eq!(parse_sym_char("+4E"), None);
     }
 
     #[test]
