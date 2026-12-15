@@ -133,13 +133,13 @@ The streaming design that makes DocSpec memory-efficient on a server also makes 
 
 On native servers, DocSpec runs as a library embedded in larger applications or as a standalone command-line tool. It processes documents using minimal memory, leaving resources available for other work.
 
-In WebAssembly, DocSpec runs directly in web browsers and Node.js server environments. The streaming design is absolutely essential here. WebAssembly modules typically have limited memory available, often 2 GB or less shared with the host JavaScript environment. Streaming keeps memory usage constant and small regardless of document size.
+In WebAssembly, DocSpec runs directly in web browsers and Node.js server environments. The streaming core compiles to WebAssembly unchanged, and the event pipeline itself runs in constant memory. The published `docspec-wasm` binding does not: it takes the whole input and returns the whole output, so both sit in WebAssembly memory during a call and its memory use grows with document size. WebAssembly modules typically have limited memory available, often 2 GB or less shared with the host JavaScript environment, so very large documents belong on the native CLI or server. See the [`docspec-wasm` README](crates/docspec-wasm/README.md#limits) for the binding's limits.
 
 On embedded systems, DocSpec runs on microcontrollers with kilobytes of RAM available. If the software works on a microcontroller with only 512 KB of heap available, it will work anywhere.
 
 This portability is not an accident. It is the direct consequence of the streaming design. Zero runtime dependencies on heavy frameworks. No reliance on garbage collection. No async executor required. No assumptions about the operating system beyond basic byte input and output.
 
-The same code path executes regardless of target. There are no conditional compilation blocks for different platforms. Just straightforward, sequential function calls that work everywhere.
+The same conversion code path executes regardless of target. The readers, writers and pipeline have no conditional compilation blocks for different platforms; the only ones are at the edges, in the CLI's same-file check and the HTTP server's signal handling. Just straightforward, sequential function calls that work everywhere.
 
 ---
 
