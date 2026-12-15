@@ -1098,6 +1098,26 @@ mod tests {
         }
 
         #[test]
+        fn docx_over_table_nesting_cap_exits_65() {
+            let body = format!(
+                "{}<w:p><w:r><w:t>deep</w:t></w:r></w:p>{}",
+                "<w:tbl><w:tr><w:tc>".repeat(101),
+                "</w:tc></w:tr></w:tbl>".repeat(101)
+            );
+            let doc_xml = format!(
+                r#"<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>"#
+            );
+            let input = markdown_tempfile(&synth_docx(SIMPLE_RELS, &doc_xml), ".docx");
+            docspec_cmd()
+                .args(["convert", input.path().to_str().unwrap()])
+                .assert()
+                .code(65)
+                .stderr(
+                    "error: table nesting exceeds the depth limit of 100 (possible zip bomb)\n",
+                );
+        }
+
+        #[test]
         fn uncreatable_output_exits_73() {
             let input = markdown_tempfile(b"# Hi\n", ".md");
             let dir = tempfile::tempdir().unwrap();
