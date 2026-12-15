@@ -564,7 +564,7 @@ mod tests {
         let result = run_conversion(source, AnyWriter::new(OutputFormat::Blocknote, &mut out));
         assert_eq!(
             internal(result.unwrap_err()),
-            "invalid event sequence: expected open block, found Paragraph: received End event with empty stack".to_owned()
+            "invalid event sequence: expected StartDocument, found EndParagraph: event received before StartDocument".to_owned()
         );
     }
 
