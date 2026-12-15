@@ -24,6 +24,7 @@
 //! - `StartTableCell` / `EndTableCell` — table cells (data)
 //! - `StartTableHeader` / `EndTableHeader` — table cells (header, emitted identically to data cells)
 //! - `StartTextStyle` / `EndTextStyle` — inline style spans
+//! - `StartLink` / `EndLink` — inline `link` content with `href` (title is dropped)
 //! - `Text` — inline text content styled by currently open style spans
 //! - `Image` — image blocks
 //! - `LineBreak` / `SoftBreak` — line breaks within content blocks
@@ -86,21 +87,14 @@
 //! `content[]` array. Each subsequent paragraph becomes a child `paragraph` block inside the
 //! item's `children[]` array.
 //!
-//! **Non-paragraph blocks inside list items** (headings, images, code blocks, blockquotes,
-//! tables, thematic breaks) are dropped silently along with all of their inline contents —
-//! including any `Text` events nested within them. The drop applies anywhere inside a list
-//! item: both in the inline `content[]` slot (around the first paragraph) and after the item
-//! has transitioned to `children[]` (for multi-paragraph items or items containing nested
-//! lists). This differs from the table cell policy: cells lift block content out of the table,
-//! whereas list items drop it along with its text.
+//! **Non-paragraph blocks inside list items** (headings, blockquotes, code blocks, tables,
+//! dividers, images, nested lists) are emitted as blocks in the item's `children[]` array.
 //!
 //! ## Container Interactions
 //!
 //! - **Inside a table cell**: list items are lifted out and emitted after the outermost table
 //!   closes, like other block-level content inside cells.
-//! - **Inside a blockquote**: the blockquote is force-closed and the list item is emitted at the
-//!   top level as a sibling. This matches the existing sibling-emit behavior for headings and
-//!   images inside blockquotes.
+//! - **Inside a blockquote**: list items are emitted in the quote's `children[]` array.
 //!
 //! ## Out of Scope
 //!
