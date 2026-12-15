@@ -253,6 +253,9 @@ fn non_default_alignment_value(alignment: Option<&TextAlignment>) -> Option<&'st
 /// Writes JSON tokens directly to the underlying `Write` as events arrive using `docspec-json`.
 /// Implements [`EventSink`] for integration with the `DocSpec` pipeline.
 ///
+/// This writer is not [`Send`] because it holds events. Construct it on
+/// the thread that runs the conversion.
+///
 /// # Type Parameters
 ///
 /// * `W` - Any type implementing [`Write`]

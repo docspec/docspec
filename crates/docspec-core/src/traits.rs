@@ -12,8 +12,13 @@ pub trait AssetHandle: core::fmt::Debug {
     /// Stream the asset bytes to `writer`. Returns total bytes written.
     ///
     /// # Errors
-    /// Returns `io::Error` if the underlying source fails or the asset is
-    /// no longer accessible (e.g. ZIP entry vanished, mutex poisoned).
+    /// Returns an [`std::io::Error`] if reading or writing fails, or if the
+    /// asset is inaccessible (for example, if its ZIP entry is missing).
+    ///
+    /// While a DOCX asset is streaming, the `writer` must not call `stream_to`
+    /// on any asset from the same archive, including the current asset. A
+    /// nested call returns [`std::io::ErrorKind::Other`] while the outer call
+    /// holds the archive.
     fn stream_to(&self, writer: &mut dyn std::io::Write) -> std::io::Result<u64>;
 
     /// Opaque identifier used for `Debug` formatting and `PartialEq` on

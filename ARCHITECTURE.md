@@ -102,6 +102,8 @@ The synchronous model is simpler in every way. Execution flows predictably throu
 
 If you need concurrency, add it at the caller level, not inside the pipeline. Run multiple conversion pipelines simultaneously in separate threads. Each individual pipeline stays synchronous and single-threaded.
 
+When migrating from `Arc`-backed image handles, construct `ImageSource::Asset` with `Rc`. These handles make `Event` non-`Send`, so keep events on the conversion thread. Construct affected readers and writers inside the thread or blocking task that runs the conversion (for example, inside a `spawn_blocking` closure). This includes `BlockNoteWriter<W>`, which holds events, and `AnyWriter<W>` when `blocknote-writer` is enabled (including with default features), even when it writes a different format.
+
 The sync-first design makes the code more portable. It runs identically on all targets: native servers, WebAssembly in browsers, embedded systems. No runtime dependencies on thread pools or async executors.
 
 ---
