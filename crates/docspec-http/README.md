@@ -73,7 +73,7 @@ curl -X POST \
 | `ServerConfig` | struct | Server bind configuration: `host: String`, `port: u16`. |
 | `run_server(config: ServerConfig)` | fn | Blocking entrypoint for CLIs: builds the Tokio runtime, initializes tracing, and runs `serve()` until SIGINT or SIGTERM. |
 | `init_telemetry()` | fn | Initialize telemetry from environment variables. Call it before creating the Tokio runtime and keep the returned guard alive for the process lifetime. |
-| `init_tracing()` | fn | Initialize the tracing subscriber (stderr, INFO, pretty format). Call before `serve()`. |
+| `init_tracing()` | fn | Initialize the tracing subscriber (stderr, INFO; pretty format on a terminal, one line per event otherwise). Call before `serve()`. |
 | `TelemetryGuard` | struct | Drop guard returned by `init_telemetry()`. Keep alive for the duration of the process to ensure Sentry flushes on exit. |
 
 ## Endpoints
@@ -165,7 +165,7 @@ The full list of what is and is not bounded, with tracking issues, is in [SECURI
 
 ## Logging
 
-Logs go to stderr at INFO level in pretty format. There are no flags to change the log level or format.
+Logs go to stderr at INFO level. On a terminal they use the multi-line pretty format, with colour unless `NO_COLOR` is set. When stderr is not a terminal (a pipe, a file, a container log), every event is one line without colour codes, so a log collector stores it as one record. There are no flags to change the log level or format.
 
 ## Observability
 
