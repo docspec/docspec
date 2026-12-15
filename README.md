@@ -97,7 +97,7 @@ Formats carry one of two statuses:
 | **Writes** | Pandoc native    | *Experimental*   | Paragraphs, headings, styles, code; no lists, tables, links, images |
 | **Writes** | Markdown         | *Experimental*   | Paragraphs and headings, text only                                 |
 | **Writes** | HTML             | *Experimental*   | Paragraphs, headings and thematic breaks, text only                |
-| **Writes** | oxa.dev JSON     | *Experimental*   | Paragraphs, headings, thematic breaks, bold                        |
+| **Writes** | oxa.dev JSON     | *Experimental*   | Paragraphs, headings, thematic breaks, bold, italic                |
 
 This table is the canonical statement of format maturity. Each crate's README remains the
 authoritative reference for exactly which events it handles and drops.

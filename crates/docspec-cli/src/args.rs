@@ -141,7 +141,7 @@ const fn output_format_help(format: docspec::OutputFormat) -> &'static str {
             "HTML5 — EXPERIMENTAL: paragraphs, headings and thematic breaks, text only; lists, tables, links and images are silently dropped"
         }
         docspec::OutputFormat::Oxa => {
-            "`oxa.dev` JSON — EXPERIMENTAL: paragraphs, headings, thematic breaks and bold only; lists, tables, links and images are silently dropped"
+            "`oxa.dev` JSON — EXPERIMENTAL: paragraphs, headings, thematic breaks, bold and italic only; lists, tables, links and images are silently dropped"
         }
         docspec::OutputFormat::PandocNative => {
             "Pandoc native — EXPERIMENTAL: paragraphs, headings, styles and code only; no lists, tables, links or images"

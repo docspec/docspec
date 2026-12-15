@@ -96,7 +96,7 @@ content is missing from the output.
 - `pandoc-native` — *Experimental.* Paragraphs, headings, text styles and code blocks; lists, tables, links and images are dropped
 - `markdown` — *Experimental.* Paragraphs and headings only, text only
 - `html` — *Experimental.* Paragraphs, headings and thematic breaks, text only; lists, tables, links and images are dropped
-- `oxa` — *Experimental.* Paragraphs, headings, thematic breaks and bold; lists, tables, links and images are dropped
+- `oxa` — *Experimental.* Paragraphs, headings, thematic breaks, bold and italic; lists, tables, links and images are dropped
 
 > **Worked example.** `printf '# Foo\n\n- item\n' | docspec convert --from markdown --to html`
 > prints `<html><body><h1>Foo</h1><p>item</p></body></html>` — the heading is kept, but the
