@@ -12,6 +12,20 @@ For pre-1.5.0 history of individual crates, see git tags matching
 
 ## [Unreleased]
 
+## [2.0.0-rc.4](https://github.com/docspec/docspec/compare/v2.0.0-rc.3...v2.0.0-rc.4) - 2026-12-15
+
+### Added
+
+- *(docspec)* name each format once and parse it with FromStr
+- *(oxa-writer)* write thematic breaks
+- *(oxa-writer)* write headings
+
+### Other
+
+- Merge pull request #624 from docspec/feat/oxa-headings
+- Merge pull request #560 from docspec/refactor/http-serde-json-bodies
+- *(http)* serialize discovery and problem bodies with serde_json
+
 ## [2.0.0-rc.3](https://github.com/docspec/docspec/compare/v2.0.0-rc.1...v2.0.0-rc.3) - 2026-12-13
 
 ### Added
