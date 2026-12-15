@@ -1,6 +1,6 @@
 # release-plz configuration for unified ecosystem versioning.
 #
-# All 12 publishable crates share a single version via [workspace.package].version,
+# All publishable crates share a single version via [workspace.package].version,
 # release as ONE workspace tag (vX.Y.Z), and feed into ONE root CHANGELOG.md.
 #
 # Architecture: the facade crate `docspec` owns:
@@ -68,6 +68,7 @@ changelog_include = [
   "docspec-html-reader",
   "docspec-html-writer",
   "docspec-markdown-reader",
+  "docspec-markdown-writer",
   "docspec-odt-reader",
   "docspec-oxa-writer",
   "docspec-pandoc-native-writer",

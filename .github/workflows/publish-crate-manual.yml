@@ -19,7 +19,9 @@ on:
           - docspec-odt-reader
           - docspec-blocknote-writer
           - docspec-html-writer
+          - docspec-markdown-writer
           - docspec-oxa-writer
+          - docspec-pandoc-native-writer
           - docspec-cli
           - docspec-http
 
