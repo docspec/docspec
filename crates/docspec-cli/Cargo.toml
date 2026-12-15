@@ -39,6 +39,8 @@ docspec-test-utils = { workspace = true }
 metrics-exporter-prometheus = { version = "0.18", default-features = false }
 
 [build-dependencies]
+# build.rs includes src/args.rs, which names the facade's format types.
+docspec = { workspace = true, features = ["full"] }
 clap = { version = "4", features = ["derive"] }
 clap_mangen = "0.3"
 clap_complete = "4"

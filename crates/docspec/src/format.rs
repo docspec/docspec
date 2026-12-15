@@ -1,4 +1,7 @@
 use std::path::Path;
+use std::str::FromStr;
+
+use docspec_core::Error;
 
 /// Input format for document conversion.
 ///
@@ -46,6 +49,106 @@ pub enum OutputFormat {
     /// Available when the `markdown-writer` feature is enabled.
     #[cfg(feature = "markdown-writer")]
     Markdown,
+}
+
+impl InputFormat {
+    /// Every input format compiled into this build, in the order user interfaces list them.
+    pub const ALL: &'static [Self] = &[
+        #[cfg(feature = "docx")]
+        Self::Docx,
+        #[cfg(feature = "html")]
+        Self::Html,
+        #[cfg(feature = "markdown")]
+        Self::Markdown,
+        #[cfg(feature = "odt")]
+        Self::Odt,
+    ];
+
+    /// The format's canonical name, as accepted by [`FromStr`]: `docx`, `html`,
+    /// `markdown` or `odt`.
+    #[inline]
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            #[cfg(feature = "docx")]
+            Self::Docx => "docx",
+            #[cfg(feature = "html")]
+            Self::Html => "html",
+            #[cfg(feature = "markdown")]
+            Self::Markdown => "markdown",
+            #[cfg(feature = "odt")]
+            Self::Odt => "odt",
+        }
+    }
+}
+
+/// Parses a canonical format [`name`](InputFormat::name). Matching is exact and
+/// case-sensitive; a format whose feature is not enabled is not recognised.
+impl FromStr for InputFormat {
+    type Err = Error;
+
+    #[inline]
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|format| format.name() == name)
+            .ok_or_else(|| Error::Other {
+                message: format!("unsupported input format: {name:?}"),
+            })
+    }
+}
+
+impl OutputFormat {
+    /// Every output format compiled into this build, in the order user interfaces list them.
+    pub const ALL: &'static [Self] = &[
+        #[cfg(feature = "blocknote-writer")]
+        Self::Blocknote,
+        #[cfg(feature = "html-writer")]
+        Self::Html,
+        #[cfg(feature = "oxa-writer")]
+        Self::Oxa,
+        #[cfg(feature = "pandoc-native-writer")]
+        Self::PandocNative,
+        #[cfg(feature = "markdown-writer")]
+        Self::Markdown,
+    ];
+
+    /// The format's canonical name, as accepted by [`FromStr`]: `blocknote`, `html`,
+    /// `oxa`, `pandoc-native` or `markdown`.
+    #[inline]
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            #[cfg(feature = "blocknote-writer")]
+            Self::Blocknote => "blocknote",
+            #[cfg(feature = "html-writer")]
+            Self::Html => "html",
+            #[cfg(feature = "oxa-writer")]
+            Self::Oxa => "oxa",
+            #[cfg(feature = "pandoc-native-writer")]
+            Self::PandocNative => "pandoc-native",
+            #[cfg(feature = "markdown-writer")]
+            Self::Markdown => "markdown",
+        }
+    }
+}
+
+/// Parses a canonical format [`name`](OutputFormat::name). Matching is exact and
+/// case-sensitive; a format whose feature is not enabled is not recognised.
+impl FromStr for OutputFormat {
+    type Err = Error;
+
+    #[inline]
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|format| format.name() == name)
+            .ok_or_else(|| Error::Other {
+                message: format!("unsupported output format: {name:?}"),
+            })
+    }
 }
 
 /// Detect the input format from a file path's extension.
@@ -107,6 +210,64 @@ pub fn strip_bom(input: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_input_format_parses_from_its_name() {
+        for &format in InputFormat::ALL {
+            assert_eq!(format.name().parse::<InputFormat>().ok(), Some(format));
+        }
+    }
+
+    #[test]
+    fn every_output_format_parses_from_its_name() {
+        for &format in OutputFormat::ALL {
+            assert_eq!(format.name().parse::<OutputFormat>().ok(), Some(format));
+        }
+    }
+
+    #[cfg(all(
+        feature = "docx",
+        feature = "html",
+        feature = "markdown",
+        feature = "odt"
+    ))]
+    #[test]
+    fn input_format_names() {
+        let names: Vec<&str> = InputFormat::ALL.iter().map(|f| f.name()).collect();
+        assert_eq!(names, ["docx", "html", "markdown", "odt"]);
+    }
+
+    #[cfg(all(
+        feature = "blocknote-writer",
+        feature = "html-writer",
+        feature = "oxa-writer",
+        feature = "pandoc-native-writer",
+        feature = "markdown-writer"
+    ))]
+    #[test]
+    fn output_format_names() {
+        let names: Vec<&str> = OutputFormat::ALL.iter().map(|f| f.name()).collect();
+        assert_eq!(
+            names,
+            ["blocknote", "html", "oxa", "pandoc-native", "markdown"]
+        );
+    }
+
+    #[test]
+    fn unknown_input_format_name_is_an_error() {
+        assert_eq!(
+            "DOCX".parse::<InputFormat>().map_err(|e| e.to_string()),
+            Err("unsupported input format: \"DOCX\"".to_owned())
+        );
+    }
+
+    #[test]
+    fn unknown_output_format_name_is_an_error() {
+        assert_eq!(
+            "json".parse::<OutputFormat>().map_err(|e| e.to_string()),
+            Err("unsupported output format: \"json\"".to_owned())
+        );
+    }
 
     #[test]
     fn strip_bom_empty_string() {

@@ -52,6 +52,13 @@
 //! | `all-libs`    | All primitive/library features (currently `json`)                |
 //! | `full`        | Everything (`all-readers` + `all-writers` + `all-libs`)          |
 //!
+//! # Format Names
+//!
+//! [`InputFormat`] and [`OutputFormat`] each have one canonical name per format
+//! ([`InputFormat::name`], [`OutputFormat::name`]), parse from it with
+//! [`str::parse`], and list the formats compiled into the build in `ALL`. The CLI's
+//! `--from` / `--to` values are these names.
+//!
 //! # Choosing the Right Dependency
 //!
 //! Use this `docspec` crate when you want a single convenient entry point and
