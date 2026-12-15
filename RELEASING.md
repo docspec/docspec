@@ -28,7 +28,7 @@ The typical release flows like this:
 2. release-plz detects the new commit and opens a release PR. The PR contains the proposed version bump and an updated `CHANGELOG.md`.
 3. A maintainer reviews the release PR (see the next section for what to check).
 4. The maintainer merges the release PR.
-5. The `release-plz-release` job inside `ci.yml` runs after every other CI job (`test`, `clippy`, `fmt`, `docker-build`) passes on `main`. It executes release-plz, which tags `vX.Y.Z` and publishes all publishable crates to crates.io in topological order, with a 30-minute retry wrapper to handle index propagation lag.
+5. The `release-plz-release` job inside `ci.yml` runs after every check job in `ci.yml` passes on `main`. It executes release-plz, which tags `vX.Y.Z` and publishes all publishable crates to crates.io in topological order, with a 30-minute retry wrapper to handle index propagation lag.
 6. If release-plz reports that a release was created, the `docker-publish` job (also in `ci.yml`) calls `docker.yml` to build, push, sign, and attest the Docker image. The Docker image tags strip the Git tag's `v` prefix, so `v1.5.0` publishes `ghcr.io/docspec/api:1.5.0` plus `1.5`, `1`, and `latest`.
 
 From merge to fully published artifacts typically takes 30 to 60 minutes, depending on crates.io index propagation.
@@ -207,7 +207,7 @@ After a failed mid-release that left a new crate unpublished (the classic sympto
 
 **Single-crate emergency publish.** If you need to publish one crate outside the normal release cycle (for example, to push a security fix to a single crate before the full release machinery runs), use the `publish-crate-manual.yml` workflow. Trigger it from the Actions tab, select the crate name, and confirm. This workflow also uses Trusted Publishing, so no token is needed.
 
-**Re-running a failed release.** release-plz is idempotent: it checks whether each crate is already published at the target version before attempting to publish. Re-running the failed CI workflow run on `main` after a partial failure is safe. Go to the Actions tab, find the failed `CI` run on `main`, and click "Re-run all jobs" (or "Re-run failed jobs"). The CI checks (`test`, `clippy`, `fmt`, `docker-build`) re-execute and the release jobs follow, skipping anything already published.
+**Re-running a failed release.** release-plz is idempotent: it checks whether each crate is already published at the target version before attempting to publish. Re-running the failed CI workflow run on `main` after a partial failure is safe. Go to the Actions tab, find the failed `CI` run on `main`, and click "Re-run all jobs" (or "Re-run failed jobs"). The check jobs in `ci.yml` re-execute and the release jobs follow, skipping anything already published.
 
 **Deleting a stuck release PR.** If a release PR is stale or was opened in error, close it without merging. release-plz will open a fresh one the next time it runs (triggered by the next commit to `main`).
 
