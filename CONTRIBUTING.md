@@ -94,7 +94,7 @@ The output bundle lands in `crates/docspec-wasm/pkg/`.
 
 ### Docker
 
-The `Dockerfile` at the repo root is the image published as `ghcr.io/docspec/api` — a static `docspec` binary running `http` on port 3000:
+The `Dockerfile` at the repo root is the image published as `ghcr.io/docspec/api` — the `docspec` binary (dynamically linked against musl) running `http` on port 3000:
 
 ```bash
 docker build -t docspec-api .

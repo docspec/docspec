@@ -37,11 +37,11 @@ STOPSIGNAL SIGTERM
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/health || exit 1
 
-ARG IMAGE_VERSION=0.1.0
+ARG IMAGE_VERSION=unknown
 ARG IMAGE_REVISION=unknown
 
 LABEL org.opencontainers.image.title="docspec" \
-  org.opencontainers.image.description="docspec binary serving the http subcommand" \
+  org.opencontainers.image.description="DocSpec HTTP document conversion server" \
   org.opencontainers.image.source="https://github.com/docspec/docspec" \
   org.opencontainers.image.version="${IMAGE_VERSION}" \
   org.opencontainers.image.revision="${IMAGE_REVISION}" \
