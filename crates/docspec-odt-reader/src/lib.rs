@@ -10,7 +10,8 @@
 //! Only paragraphs, headings, links, and lists are read for now.
 //!
 //! **In scope**: paragraphs (`<text:p>`), headings (`<text:h>`, with the level
-//! from `text:outline-level`, 1 when absent), their text, spans
+//! from `text:outline-level`: 1 when absent, read as 9 when above 9, and a
+//! parse error when it is not a number from 1 to 255), their text, spans
 //! (`<text:span>` — transparent, their text is emitted unstyled), links
 //! (`<text:a>`, with the target from `xlink:href` and the title from
 //! `office:title`; one without a target, or inside another link, is
@@ -87,6 +88,9 @@ const TEXT_NS: &[u8] = b"urn:oasis:names:tc:opendocument:xmlns:text:1.0";
 
 /// Starts every error about malformed `content.xml` content.
 const CONTEXT: &str = "malformed content.xml";
+
+/// The highest heading level the event model allows; higher ones are clamped.
+const MAX_HEADING_LEVEL: u8 = 9;
 
 // Element names, matched by local name so any namespace prefix works.
 const A: &[u8] = b"a";
@@ -362,7 +366,7 @@ impl OdtReader {
             (false, H) => {
                 // Absent means level 1; zero is not a level.
                 let level = number::<NonZeroU8>(&self.xml, start, "outline-level")?
-                    .map_or(1, NonZeroU8::get);
+                    .map_or(1, |level| level.get().min(MAX_HEADING_LEVEL));
                 self.block = Some(Block::Heading);
                 Some(Event::StartHeading { id: None, level })
             }
