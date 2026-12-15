@@ -22,7 +22,7 @@ ReaderFixtureSnapshot {
     EndParagraph,
     StartParagraph { alignment: None, id: None },
     Text { content: "An " },
-    StartLink { href: "http://pandoc.org/README.html", id: None, title: None },
+    StartLink { href: "http://pandoc.org/README.html#synopsis", id: None, title: None },
     Text { content: "external link" },
     EndLink,
     Text { content: " to a website with an anchor." },

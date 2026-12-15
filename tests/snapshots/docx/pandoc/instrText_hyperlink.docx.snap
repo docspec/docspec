@@ -21,7 +21,7 @@ ReaderFixtureSnapshot {
     Text { content: "Goldrei" },
     Text { content: "的" },
     Text { content: " " },
-    StartLink { href: "https://books.google.ae/books?id=dlc0DwAAQBAJ&lpg=PT29&hl=zh-CN&pg=PT26", id: None, title: None },
+    StartLink { href: "https://books.google.ae/books?id=dlc0DwAAQBAJ&lpg=PT29&hl=zh-CN&pg=PT26#v=onepage&q&f=true", id: None, title: None },
     Text { content: "Classic Set Theory: For Guided Independent Study" },
     EndLink,
     Text { content: "，从" },
