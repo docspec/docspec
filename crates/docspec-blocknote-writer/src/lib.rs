@@ -204,10 +204,7 @@ enum DrainDestination {
 fn accepts_block_children(parent: BlockKind) -> bool {
     matches!(
         parent,
-        BlockKind::Blockquote
-            | BlockKind::Heading
-            | BlockKind::OrderedListItem
-            | BlockKind::UnorderedListItem
+        BlockKind::Blockquote | BlockKind::OrderedListItem | BlockKind::UnorderedListItem
     )
 }
 
@@ -742,9 +739,8 @@ impl<W: Write> BlockNoteWriter<W> {
         Ok(())
     }
 
-    fn handle_start_text_style(&mut self, kind: TextStyleKind) -> Result<()> {
+    fn handle_start_text_style(&mut self, kind: TextStyleKind) {
         self.open_styles.push(kind);
-        Ok(())
     }
 
     fn handle_end_text_style(&mut self) -> Result<()> {
@@ -882,23 +878,6 @@ impl<W: Write> BlockNoteWriter<W> {
         self.json.key("cells").open_array()
     }
 
-    fn handle_start_table_cell_event(&mut self, event: Event) -> Result<()> {
-        match event {
-            Event::StartTableCell {
-                colspan,
-                id,
-                rowspan,
-            }
-            | Event::StartTableHeader {
-                colspan,
-                id,
-                rowspan,
-                ..
-            } => self.handle_table_cell(id.as_deref(), colspan, rowspan),
-            _ => Ok(()),
-        }
-    }
-
     fn handle_table_cell(
         &mut self,
         id: Option<&str>,
@@ -950,20 +929,12 @@ impl<W: Write> BlockNoteWriter<W> {
                 TextStyleKind::Code => code = true,
                 TextStyleKind::Strikethrough => strike = true,
                 TextStyleKind::Underline => underline = true,
-                TextStyleKind::Subscript => {
-                    // Intentionally not rendered: BlockNote's default schema has no subscript representation.
-                    Self::omit_unsupported_text_style("subscript");
-                }
-                TextStyleKind::Superscript => {
-                    // Intentionally not rendered: BlockNote's default schema has no superscript representation.
-                    Self::omit_unsupported_text_style("superscript");
-                }
                 TextStyleKind::TextColor(color) => text_color = Some(*color),
                 TextStyleKind::Mark(color) => background_color = Some(*color),
-                future_kind => {
-                    // Future text styles are accepted and omitted until BlockNote has a mapped representation.
-                    Self::omit_future_text_style(future_kind);
-                }
+                // Intentionally not rendered: BlockNote's default schema has no
+                // subscript or superscript representation, and future text styles
+                // are omitted until it has a mapped one.
+                TextStyleKind::Subscript | TextStyleKind::Superscript | _ => {}
             }
         }
 
@@ -1211,10 +1182,6 @@ impl<W: Write> BlockNoteWriter<W> {
         Ok(())
     }
 
-    fn omit_unsupported_text_style(_style_name: &str) {}
-
-    fn omit_future_text_style(_style: &TextStyleKind) {}
-
     fn should_buffer_for_lift(&self, event: &Event) -> bool {
         if self.table_depth.get() >= 2 || self.lifted_subtree_depth.is_positive() {
             return true;
@@ -1371,7 +1338,10 @@ impl<W: Write> EventSink for BlockNoteWriter<W> {
                 self.handle_divider(id.as_deref())
             }
             Event::Text { content } => self.handle_text_event(&content),
-            Event::StartTextStyle { kind, .. } => self.handle_start_text_style(kind),
+            Event::StartTextStyle { kind, .. } => {
+                self.handle_start_text_style(kind);
+                Ok(())
+            }
             Event::EndTextStyle => self.handle_end_text_style(),
             Event::Image {
                 source, alt, id, ..
@@ -1390,9 +1360,17 @@ impl<W: Write> EventSink for BlockNoteWriter<W> {
             Event::EndTable => self.handle_end_table(),
             Event::StartTableRow { id } => self.handle_start_table_row(id.as_deref()),
             Event::EndTableRow => self.handle_end_table_row(),
-            event @ (Event::StartTableCell { .. } | Event::StartTableHeader { .. }) => {
-                self.handle_start_table_cell_event(event)
+            Event::StartTableCell {
+                colspan,
+                id,
+                rowspan,
             }
+            | Event::StartTableHeader {
+                colspan,
+                id,
+                rowspan,
+                ..
+            } => self.handle_table_cell(id.as_deref(), colspan, rowspan),
             Event::EndTableCell | Event::EndTableHeader => self.handle_end_table_cell(),
             Event::StartLink { href, .. } => self.handle_start_link(&href),
             Event::EndLink => self.handle_end_link(),
@@ -1619,6 +1597,6 @@ mod accepts_block_children_tests {
             BlockKind::TableCell,
         ];
         let accepted: Vec<bool> = kinds.into_iter().map(accepts_block_children).collect();
-        assert_eq!(accepted, [true, true, true, true, false, false]);
+        assert_eq!(accepted, [true, false, true, true, false, false]);
     }
 }
