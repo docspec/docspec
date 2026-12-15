@@ -271,29 +271,36 @@ mod tests {
     fn styled_input_unstyled_output() {
         let mut buf: Vec<u8> = Vec::new();
         let mut writer = HtmlWriter::new(&mut buf);
-        let _r1 = writer.handle_event(Event::StartDocument {
-            id: None,
-            language: None,
-            metadata: None,
-        });
-        let _r2 = writer.handle_event(Event::StartParagraph {
-            alignment: None,
-            id: None,
-        });
-        let _r3 = writer.handle_event(Event::StartTextStyle {
-            kind: TextStyleKind::Bold,
-            id: None,
-        });
-        let _r4 = writer.handle_event(Event::Text {
-            content: "hi".to_string(),
-        });
-        let _r5 = writer.handle_event(Event::EndTextStyle);
-        let _r6 = writer.handle_event(Event::EndParagraph);
-        let _r7 = writer.handle_event(Event::EndDocument);
-        let _r8 = writer.finish();
+        writer
+            .handle_event(Event::StartDocument {
+                id: None,
+                language: None,
+                metadata: None,
+            })
+            .unwrap();
+        writer
+            .handle_event(Event::StartParagraph {
+                alignment: None,
+                id: None,
+            })
+            .unwrap();
+        writer
+            .handle_event(Event::StartTextStyle {
+                kind: TextStyleKind::Bold,
+                id: None,
+            })
+            .unwrap();
+        writer
+            .handle_event(Event::Text {
+                content: "hi".to_string(),
+            })
+            .unwrap();
+        writer.handle_event(Event::EndTextStyle).unwrap();
+        writer.handle_event(Event::EndParagraph).unwrap();
+        writer.handle_event(Event::EndDocument).unwrap();
+        writer.finish().unwrap();
         let output = String::from_utf8(buf).unwrap();
         // HTML writer drops styles — no <b> tag
-        assert!(output.contains("hi"));
-        assert!(!output.contains("<b>"));
+        assert_eq!(output, "<html><body><p>hi</p></body></html>");
     }
 }
