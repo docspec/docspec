@@ -17,12 +17,9 @@ RUN cargo build -p docspec-cli --release && \
 # ─ Runtime ─
 FROM alpine:3.24
 
-# Binary is dynamically linked against musl. Runtime base MUST remain
-# Alpine-compatible (any image shipping the matching musl loader:
-# `/lib/ld-musl-x86_64.so.1` on amd64, `/lib/ld-musl-aarch64.so.1` on arm64).
-# Do not change to debian-slim or distroless/cc without also switching to
-# `--target <arch>-unknown-linux-musl` + `RUSTFLAGS=-C target-feature=+crt-static`
-# in the builder.
+# The builder's host target is <arch>-unknown-linux-musl, which links
+# static-pie by default, so the binary needs no loader or shared libraries.
+# Alpine stays as the base because the HEALTHCHECK uses busybox `wget`.
 RUN addgroup -S -g 10001 docspec \
   && adduser -S -D -u 10001 -G docspec docspec
 
