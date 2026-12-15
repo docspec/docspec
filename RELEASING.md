@@ -168,7 +168,8 @@ release-plz publishes crates in topological dependency order so that each crate'
 2. `docspec-zip`, `docspec-xml`, `docspec-json`, `docspec-markdown-reader`, `docspec-html-reader`, `docspec-html-writer`, `docspec-markdown-writer`, `docspec-pandoc-native-writer` (depend only on `docspec-core`), then `docspec-docx-reader` and `docspec-odt-reader` (depend on `docspec-core`, `docspec-zip`, and `docspec-xml`)
 3. `docspec-blocknote-writer`, `docspec-oxa-writer` (depend on `docspec-core` and `docspec-json`)
 4. `docspec` (the facade, depends on readers and writers)
-5. `docspec-cli` and `docspec-http` (depend on the facade and core crates)
+5. `docspec-http` (depends on the facade and core crates)
+6. `docspec-cli` (depends on the facade, core crates and, through the default `http` feature, `docspec-http`)
 
 After each publish, crates.io needs time to propagate the new version to its index before the next crate can resolve it as a dependency. `release-plz` waits for newly published crates according to `publish_timeout = "30m"` in `release-plz.toml`, so normal propagation lag should not need manual intervention.
 
