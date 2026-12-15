@@ -134,7 +134,7 @@ enum Block {
 /// Returns [`Error::Io`] for I/O failures and [`Error::Parse`] for malformed
 /// archives or XML.
 pub struct OdtReader {
-    xml: NsReader<BufReader<Box<dyn Read + Send>>>,
+    xml: NsReader<BufReader<Box<dyn Read>>>,
     scratch: Vec<u8>,
     phase: Phase,
     /// The open paragraph or heading, if any. Blocks never nest.
@@ -176,7 +176,7 @@ impl OdtReader {
     #[inline]
     pub fn from_reader<R>(reader: R) -> Result<Self>
     where
-        R: Read + Seek + Send + 'static,
+        R: Read + Seek + 'static,
     {
         let mut archive = open_archive(reader)?;
         let content = read_optional_entry(&mut archive, CONTENT_ENTRY)?
@@ -208,7 +208,7 @@ impl OdtReader {
         )?)))
     }
 
-    fn new(content: Box<dyn Read + Send>) -> Self {
+    fn new(content: Box<dyn Read>) -> Self {
         let mut xml = NsReader::from_reader(BufReader::new(content));
         let config = xml.config_mut();
         // The reader tracks element scope itself and tolerates mismatched close tags.

@@ -2,7 +2,7 @@
 
 use core::fmt;
 use std::io::{BufReader, Read};
-use std::sync::{Arc, Mutex};
+use std::{cell::RefCell, rc::Rc};
 
 use docspec_core::{Error, Event, Result, TableHeaderScope};
 use quick_xml::events::BytesStart;
@@ -179,10 +179,10 @@ impl fmt::Debug for DocumentReader {
 
 impl DocumentReader {
     pub fn from_xml_reader_and_archive(
-        xml: quick_xml::Reader<BufReader<Box<dyn Read + Send>>>,
+        xml: quick_xml::Reader<BufReader<Box<dyn Read>>>,
         data: DocxData,
-        archive: Arc<Mutex<zip::ZipArchive<Box<dyn docspec_zip::ReadSeek + 'static>>>>,
-        content_types: Arc<crate::content_types::ContentTypes>,
+        archive: Rc<RefCell<zip::ZipArchive<Box<dyn docspec_zip::ReadSeek + 'static>>>>,
+        content_types: Rc<crate::content_types::ContentTypes>,
     ) -> Self {
         Self {
             phase: Phase::NotStarted,
@@ -197,7 +197,7 @@ impl DocumentReader {
     #[cfg(test)]
     #[allow(clippy::expect_used, clippy::as_conversions)]
     pub(crate) fn from_xml_reader(
-        xml: quick_xml::Reader<BufReader<Box<dyn Read + Send>>>,
+        xml: quick_xml::Reader<BufReader<Box<dyn Read>>>,
         data: DocxData,
     ) -> Self {
         use std::io::Cursor;
@@ -212,8 +212,8 @@ impl DocumentReader {
         Self::from_xml_reader_and_archive(
             xml,
             data,
-            Arc::new(Mutex::new(archive)),
-            Arc::new(crate::content_types::ContentTypes::default()),
+            Rc::new(RefCell::new(archive)),
+            Rc::new(crate::content_types::ContentTypes::default()),
         )
     }
 }
@@ -1149,7 +1149,7 @@ fn unexpected_eof(element: &str) -> Error {
 mod tests {
     #![allow(clippy::expect_used, clippy::panic, clippy::too_many_lines)]
     use std::io::{Cursor, Read};
-    use std::sync::Arc;
+    use std::rc::Rc;
 
     use docspec_core::{
         AssetHandle, Color, ImageSource, ListStyleType, TextAlignment, TextStyleKind,
@@ -1173,7 +1173,7 @@ mod tests {
                 Ok(0)
             }
         }
-        ImageSource::Asset(Arc::new(StubHandle(id.to_string())))
+        ImageSource::Asset(Rc::new(StubHandle(id.to_string())))
     }
 
     fn styles_xml(body: &str) -> String {
@@ -1239,7 +1239,7 @@ mod tests {
         document_xml: &str,
         numbering: crate::numbering::MinimalNumbering,
     ) -> DocumentReader {
-        let stream: Box<dyn Read + Send> = Box::new(Cursor::new(document_xml.as_bytes().to_vec()));
+        let stream: Box<dyn Read> = Box::new(Cursor::new(document_xml.as_bytes().to_vec()));
         let xml = quick_xml::Reader::from_reader(std::io::BufReader::new(stream));
         let data = DocxData {
             style_list: crate::styles::StyleList::default(),
@@ -1270,7 +1270,7 @@ mod tests {
     }
 
     fn make_reader_with_styles(document_xml: &str, styles_body: &str) -> DocumentReader {
-        let stream: Box<dyn std::io::Read + Send> =
+        let stream: Box<dyn std::io::Read> =
             Box::new(std::io::Cursor::new(document_xml.to_string().into_bytes()));
         let xml = quick_xml::Reader::from_reader(std::io::BufReader::new(stream));
         DocumentReader::from_xml_reader(xml, make_docx_data(styles_body))
@@ -1295,7 +1295,7 @@ mod tests {
     }
 
     fn make_reader(document_xml: &str) -> DocumentReader {
-        let stream: Box<dyn Read + Send> = Box::new(Cursor::new(document_xml.as_bytes().to_vec()));
+        let stream: Box<dyn Read> = Box::new(Cursor::new(document_xml.as_bytes().to_vec()));
         let xml = quick_xml::Reader::from_reader(std::io::BufReader::new(stream));
         let data = DocxData {
             style_list: crate::styles::StyleList::default(),
@@ -1310,7 +1310,7 @@ mod tests {
         document_xml: &str,
         hyperlink_map: HyperlinkMap,
     ) -> DocumentReader {
-        let stream: Box<dyn Read + Send> = Box::new(Cursor::new(document_xml.as_bytes().to_vec()));
+        let stream: Box<dyn Read> = Box::new(Cursor::new(document_xml.as_bytes().to_vec()));
         let xml = quick_xml::Reader::from_reader(std::io::BufReader::new(stream));
         let data = DocxData {
             style_list: crate::styles::StyleList::default(),
@@ -1345,7 +1345,7 @@ mod tests {
         document_xml: &str,
         image_map: crate::rels::ImageMap,
     ) -> DocumentReader {
-        let stream: Box<dyn Read + Send> = Box::new(Cursor::new(document_xml.as_bytes().to_vec()));
+        let stream: Box<dyn Read> = Box::new(Cursor::new(document_xml.as_bytes().to_vec()));
         let xml = quick_xml::Reader::from_reader(std::io::BufReader::new(stream));
         let data = DocxData {
             style_list: crate::styles::StyleList::default(),
@@ -4076,7 +4076,7 @@ mod tests {
         let xml_str = styles_xml(styles_body);
         let style_list = crate::styles::StyleList::parse(Cursor::new(xml_str.into_bytes()))
             .expect("valid styles XML");
-        let stream: Box<dyn Read + Send> = Box::new(Cursor::new(document_xml.as_bytes().to_vec()));
+        let stream: Box<dyn Read> = Box::new(Cursor::new(document_xml.as_bytes().to_vec()));
         let xml = quick_xml::Reader::from_reader(std::io::BufReader::new(stream));
         let data = DocxData {
             style_list,

@@ -2,8 +2,9 @@
 
 use std::{
     borrow::Cow,
+    cell::RefCell,
     io::{self, Write},
-    sync::{Arc, Mutex},
+    rc::Rc,
 };
 
 use docspec_core::AssetHandle;
@@ -13,8 +14,8 @@ use docspec_zip::ReadSeek;
 
 /// Resolves a single embedded asset from a shared DOCX ZIP archive.
 pub struct DocxAssetHandle {
-    archive: Arc<Mutex<zip::ZipArchive<Box<dyn ReadSeek + 'static>>>>,
-    content_types: Arc<ContentTypes>,
+    archive: Rc<RefCell<zip::ZipArchive<Box<dyn ReadSeek + 'static>>>>,
+    content_types: Rc<ContentTypes>,
     asset_id: String,
 }
 
@@ -28,8 +29,8 @@ impl core::fmt::Debug for DocxAssetHandle {
 
 impl DocxAssetHandle {
     pub(crate) fn new(
-        archive: Arc<Mutex<zip::ZipArchive<Box<dyn ReadSeek + 'static>>>>,
-        content_types: Arc<ContentTypes>,
+        archive: Rc<RefCell<zip::ZipArchive<Box<dyn ReadSeek + 'static>>>>,
+        content_types: Rc<ContentTypes>,
         asset_id: String,
     ) -> Self {
         Self {
@@ -55,8 +56,8 @@ impl AssetHandle for DocxAssetHandle {
             .ok_or_else(|| io::Error::other(format!("not a zip:// asset_id: {}", self.asset_id)))?;
         let mut archive = self
             .archive
-            .lock()
-            .map_err(|_e| io::Error::other("docx archive mutex poisoned"))?;
+            .try_borrow_mut()
+            .map_err(|_e| io::Error::other("docx archive is already in use"))?;
         let mut entry = archive
             .by_name(path)
             .map_err(|e| io::Error::other(format!("zip by_name({path}): {e}")))?;
@@ -70,16 +71,42 @@ impl AssetHandle for DocxAssetHandle {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
 
-    #[test]
-    fn is_send_sync_static() {
-        fn assert_send_sync_static<T>()
-        where
-            T: Send + Sync + 'static,
-        {
+    /// A writer that streams the same asset again from inside `write`.
+    struct Reentrant<'a>(&'a DocxAssetHandle, Option<io::Error>);
+
+    impl Write for Reentrant<'_> {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.1 = self.0.stream_to(&mut io::sink()).err();
+            Ok(buf.len())
         }
-        assert_send_sync_static::<DocxAssetHandle>();
-        assert_send_sync_static::<Arc<dyn AssetHandle>>();
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn nested_stream_of_the_same_archive_is_an_error() {
+        let bytes = docspec_test_utils::synth_docx_with_entries(&[(
+            "word/media/a.png",
+            zip::CompressionMethod::Stored,
+            b"png",
+        )]);
+        let archive = docspec_zip::open_archive(io::Cursor::new(bytes)).unwrap();
+        let handle = DocxAssetHandle::new(
+            Rc::new(RefCell::new(archive)),
+            Rc::new(ContentTypes::default()),
+            "zip://word/media/a.png".to_owned(),
+        );
+        let mut writer = Reentrant(&handle, None);
+        assert_eq!(handle.stream_to(&mut writer).unwrap(), 3);
+        assert_eq!(
+            writer.1.map(|error| error.to_string()),
+            Some("docx archive is already in use".to_owned())
+        );
     }
 }

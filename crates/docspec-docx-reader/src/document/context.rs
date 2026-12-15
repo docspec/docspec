@@ -9,7 +9,7 @@
 //! the mutable parse state, so a borrow of one never blocks a borrow of the
 //! other.
 
-use std::sync::{Arc, Mutex};
+use std::{cell::RefCell, rc::Rc};
 
 use docspec_core::ImageSource;
 
@@ -44,8 +44,8 @@ pub(crate) struct PackageContext {
     hyperlink_map: HyperlinkMap,
     numbering: MinimalNumbering,
     image_map: ImageMap,
-    archive: Arc<Mutex<zip::ZipArchive<Box<dyn ReadSeek + 'static>>>>,
-    content_types: Arc<ContentTypes>,
+    archive: Rc<RefCell<zip::ZipArchive<Box<dyn ReadSeek + 'static>>>>,
+    content_types: Rc<ContentTypes>,
 }
 
 impl core::fmt::Debug for PackageContext {
@@ -60,8 +60,8 @@ impl PackageContext {
     /// Builds a context from package data plus the shared archive handles.
     pub(crate) fn new(
         data: DocxData,
-        archive: Arc<Mutex<zip::ZipArchive<Box<dyn ReadSeek + 'static>>>>,
-        content_types: Arc<ContentTypes>,
+        archive: Rc<RefCell<zip::ZipArchive<Box<dyn ReadSeek + 'static>>>>,
+        content_types: Rc<ContentTypes>,
     ) -> Self {
         let DocxData {
             style_list,
@@ -110,9 +110,9 @@ impl PackageContext {
             Some(rel) => format!("zip://{}", rel.target),
             None => rid.to_string(),
         };
-        ImageSource::Asset(Arc::new(crate::asset_provider::DocxAssetHandle::new(
-            Arc::clone(&self.archive),
-            Arc::clone(&self.content_types),
+        ImageSource::Asset(Rc::new(crate::asset_provider::DocxAssetHandle::new(
+            Rc::clone(&self.archive),
+            Rc::clone(&self.content_types),
             asset_id,
         )))
     }

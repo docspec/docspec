@@ -22,6 +22,10 @@ use crate::format::OutputFormat;
 /// Internally wraps the chosen writer in [`StackTrackingSink`] so callers
 /// never need to compose normalization manually. Constructed via
 /// [`AnyWriter::new`].
+///
+/// With `blocknote-writer` enabled (including by default), this type is not
+/// [`Send`], regardless of the output format. Construct it on the thread
+/// that runs the conversion.
 pub struct AnyWriter<W: Write> {
     inner: StackTrackingSink<AnyWriterInner<W>>,
 }

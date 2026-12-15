@@ -414,7 +414,7 @@ impl MarkdownReader {
     #[inline]
     pub fn from_reader<R>(mut reader: R) -> Result<Self>
     where
-        R: Read + Seek + Send + 'static,
+        R: Read + Seek + 'static,
     {
         let mut source = String::new();
         reader.read_to_string(&mut source)?;
@@ -979,19 +979,5 @@ mod tests {
                 content: "hello".to_string(),
             })
         );
-    }
-}
-
-#[cfg(test)]
-mod send_static_assertions {
-    fn assert_send_static<T>()
-    where
-        T: Send + 'static,
-    {
-    }
-
-    #[test]
-    fn markdown_reader_is_send_static() {
-        assert_send_static::<crate::MarkdownReader>();
     }
 }

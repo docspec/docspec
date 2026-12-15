@@ -190,7 +190,7 @@ impl DocxReader {
     #[inline]
     pub fn from_reader<R>(reader: R) -> Result<Self>
     where
-        R: Read + Seek + Send + 'static,
+        R: Read + Seek + 'static,
     {
         let (style_list, numbering, hyperlink_map, image_map, content_types, archive, stream) =
             package::open_package(reader)?;
@@ -223,16 +223,6 @@ impl EventSource for DocxReader {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::panic)]
     use super::*;
-
-    #[test]
-    fn docx_reader_is_send_static() {
-        fn assert_send_static<T>()
-        where
-            T: Send + 'static,
-        {
-        }
-        assert_send_static::<DocxReader>();
-    }
 
     #[test]
     fn docx_without_styles_emits_only_paragraphs() {

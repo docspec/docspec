@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn image_asset() {
         let event = Event::Image {
-            source: ImageSource::Asset(std::sync::Arc::new(TestAssetHandle {
+            source: ImageSource::Asset(std::rc::Rc::new(TestAssetHandle {
                 asset_id: "img_001".to_string(),
                 content_type: None,
             })),

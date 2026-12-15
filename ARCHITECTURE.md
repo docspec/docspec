@@ -68,7 +68,7 @@ The streaming model enables processing of documents larger than available memory
 
 Images are where the memory abuse of traditional approaches is most visible. Traditional converters load the full image bytes before deciding what to do with them. A document containing a 50 MB embedded image requires the entire 50 MB in heap memory. A document with twenty such images requires 1 GB of image data in memory simultaneously.
 
-DocSpec never does this. Images are represented as references in the event stream, not as data payloads. When the source encounters an image, it emits an `Image` event carrying an `ImageSource` — either an external `Uri` or an `Asset(Arc<dyn AssetHandle>)` handle. The event itself is tiny, just a few dozen bytes.
+DocSpec never does this. Images are represented as references in the event stream, not as data payloads. When the source encounters an image, it emits an `Image` event carrying an `ImageSource` — either an external `Uri` or an `Asset(Rc<dyn AssetHandle>)` handle. The event itself is tiny, just a few dozen bytes.
 
 When the sink needs the actual image bytes, it calls `AssetHandle::stream_to`, handing the handle its own output writer. The handle is self-contained: it carries everything needed to resolve the content type and stream the bytes, with no external provider lookup. The DOCX reader streams straight out of the ZIP entry; the BlockNote writer base64-encodes into its output as the bytes arrive.
 
@@ -101,6 +101,8 @@ This synchronous design is intentional. Document conversion is fundamentally CPU
 The synchronous model is simpler in every way. Execution flows predictably through function calls. It is faster because there is no scheduling overhead. It uses less memory because there are no task structures. Error propagation is straightforward. Stack traces are meaningful and point directly to the source of problems.
 
 If you need concurrency, add it at the caller level, not inside the pipeline. Run multiple conversion pipelines simultaneously in separate threads. Each individual pipeline stays synchronous and single-threaded.
+
+When migrating from `Arc`-backed image handles, construct `ImageSource::Asset` with `Rc`. These handles make `Event` non-`Send`, so keep events on the conversion thread. Construct affected readers and writers inside the thread or blocking task that runs the conversion (for example, inside a `spawn_blocking` closure). This includes `BlockNoteWriter<W>`, which holds events, and `AnyWriter<W>` when `blocknote-writer` is enabled (including with default features), even when it writes a different format.
 
 The sync-first design makes the code more portable. It runs identically on all targets: native servers, WebAssembly in browsers, embedded systems. No runtime dependencies on thread pools or async executors.
 
@@ -155,7 +157,7 @@ The event protocol is defined in the [`docspec-core`](crates/docspec-core/) crat
 
 **Semantic fidelity.** Events capture meaning, not appearance. Visual properties (font, size) are not represented. Color is represented in two places: `TextStyleKind::Mark(Color)` for highlight/background, and `TextStyleKind::TextColor(Color)` for foreground text color.
 
-**Lazy asset references.** Images carry references, not bytes. The `Image` event holds a small `ImageSource` — `Asset(Arc<dyn AssetHandle>)` or an external `Uri` — not pixel data. Writers pull bytes via `AssetHandle::stream_to` only when needed, streaming them directly into their own output.
+**Lazy asset references.** Images carry references, not bytes. The `Image` event holds a small `ImageSource` — `Asset(Rc<dyn AssetHandle>)` or an external `Uri` — not pixel data. Writers pull bytes via `AssetHandle::stream_to` only when needed, streaming them directly into their own output.
 
 **No warnings.** Errors are out-of-band via `Result`. Events carry content only. Readers that cannot continue return `Err`; readers that can recover silently do so without emitting a recovery event.
 

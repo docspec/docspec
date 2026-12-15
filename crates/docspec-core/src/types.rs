@@ -70,7 +70,7 @@ pub enum Color {
 #[non_exhaustive]
 pub enum ImageSource {
     /// An embedded asset handle.
-    Asset(std::sync::Arc<dyn crate::traits::AssetHandle>),
+    Asset(std::rc::Rc<dyn crate::traits::AssetHandle>),
     /// An external URI.
     Uri {
         /// The external resource URI.
@@ -88,7 +88,7 @@ impl PartialEq for ImageSource {
         }
     }
 }
-// Note: Eq is intentionally NOT derived — Arc<dyn> cannot guarantee
+// Note: Eq is intentionally NOT derived — Rc<dyn> cannot guarantee
 // reflexivity for arbitrary handle implementations.
 
 /// An author with a name and optional email address.

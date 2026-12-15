@@ -23,9 +23,9 @@ use crate::format::InputFormat;
 /// [`AnyReader::from_path`]. Implements [`EventSource`] by delegating `next_event`
 /// to the inner concrete reader. Zero heap allocation, zero virtual-dispatch overhead.
 ///
-/// `MarkdownReader`, `HtmlReader`, `DocxReader`, and `OdtReader` are all `Send + 'static`, so
-/// `AnyReader` is also `Send + 'static` — suitable for use across
-/// `tokio::task::spawn_blocking` boundaries.
+/// `AnyReader` is not `Send`, so sources that cannot cross threads (such as JavaScript
+/// handles in WebAssembly) are accepted. Build the reader on the thread that runs the
+/// conversion, for example inside `tokio::task::spawn_blocking`.
 #[non_exhaustive]
 pub enum AnyReader {
     /// HTML reader from [`docspec_html_reader`] (paragraph-only; see crate docs).
@@ -106,8 +106,8 @@ impl AnyReader {
 
     /// Construct a reader for the given format from any `Read + Seek` source.
     ///
-    /// The `Send + 'static` bounds are required so the resulting `AnyReader`
-    /// can be moved across `tokio::task::spawn_blocking` boundaries.
+    /// The source need not be `Send`; build the reader on the thread that runs the
+    /// conversion.
     /// Text-format readers (Markdown, Html) automatically strip a leading UTF-8
     /// BOM (U+FEFF). Binary formats (DOCX) pass the bytes through unchanged.
     ///
@@ -134,7 +134,7 @@ impl AnyReader {
     #[inline]
     pub fn from_reader<R>(format: InputFormat, reader: R) -> Result<Self>
     where
-        R: Read + Seek + Send + 'static,
+        R: Read + Seek + 'static,
     {
         #[cfg(not(reader))]
         {
@@ -239,26 +239,5 @@ impl EventSource for AnyReader {
             #[cfg(feature = "odt")]
             Self::Odt(r) => r.next_event(),
         }
-    }
-}
-
-// Nothing to assert about until a reader is compiled in. Two attributes rather than
-// `all(test, reader)`: clippy's `tests_outside_test_module` wants a literal `#[cfg(test)]`.
-#[cfg(test)]
-#[cfg(reader)]
-mod send_static_assertions {
-    fn assert_send_static<T>()
-    where
-        T: Send + 'static,
-    {
-    }
-    #[test]
-    fn any_reader_is_send_static() {
-        assert_send_static::<crate::AnyReader>();
-    }
-    #[cfg(feature = "docx")]
-    #[test]
-    fn docx_variant_is_send_static() {
-        assert_send_static::<crate::AnyReader>();
     }
 }

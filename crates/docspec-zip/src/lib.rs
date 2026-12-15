@@ -18,9 +18,9 @@ use zip::ZipArchive;
 
 pub use streaming_archive::StreamingArchive;
 
-/// Object-safe alias combining [`Read`], [`Seek`], and [`Send`] for use in trait objects.
-pub trait ReadSeek: Read + Seek + Send {}
-impl<T: Read + Seek + Send> ReadSeek for T {}
+/// Object-safe alias combining [`Read`] and [`Seek`] for use in trait objects.
+pub trait ReadSeek: Read + Seek {}
+impl<T: Read + Seek> ReadSeek for T {}
 
 /// A ZIP archive over any boxed [`ReadSeek`] source.
 pub type Archive = ZipArchive<Box<dyn ReadSeek + 'static>>;
@@ -34,7 +34,7 @@ pub type Archive = ZipArchive<Box<dyn ReadSeek + 'static>>;
 #[inline]
 pub fn open_archive<R>(reader: R) -> Result<Archive>
 where
-    R: Read + Seek + Send + 'static,
+    R: Read + Seek + 'static,
 {
     let boxed: Box<dyn ReadSeek + 'static> = Box::new(reader);
     ZipArchive::new(boxed).map_err(map_zip_open_error)
