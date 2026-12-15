@@ -450,12 +450,20 @@ mod tests {
         }
     }
 
+    fn internal(error: HttpError) -> String {
+        match error {
+            HttpError::Internal { source } => source.to_string(),
+            other => panic!("expected Internal, got {other:?}"),
+        }
+    }
+
     #[test]
     fn invalid_sequence_is_internal() {
-        assert!(matches!(
-            classify_conversion_error(invalid_sequence()),
-            HttpError::Internal { .. }
-        ));
+        assert_eq!(
+            internal(classify_conversion_error(invalid_sequence())),
+            "invalid event sequence: expected EndParagraph, found EndDocument: paragraph left open"
+                .to_owned()
+        );
     }
 
     #[test]
@@ -521,7 +529,11 @@ mod tests {
         let mut out = Vec::new();
         let source = FakeSource::new(vec![start_document()], Some(invalid_sequence()));
         let result = run_conversion(source, AnyWriter::new(OutputFormat::Blocknote, &mut out));
-        assert!(matches!(result, Err(HttpError::Internal { .. })));
+        assert_eq!(
+            internal(result.unwrap_err()),
+            "invalid event sequence: expected EndParagraph, found EndDocument: paragraph left open"
+                .to_owned()
+        );
     }
 
     #[test]
@@ -551,7 +563,10 @@ mod tests {
         let mut out = Vec::new();
         let source = FakeSource::new(vec![Event::EndParagraph], None);
         let result = run_conversion(source, AnyWriter::new(OutputFormat::Blocknote, &mut out));
-        assert!(matches!(result, Err(HttpError::Internal { .. })));
+        assert_eq!(
+            internal(result.unwrap_err()),
+            "invalid event sequence: expected open block, found Paragraph: received End event with empty stack".to_owned()
+        );
     }
 
     #[test]
