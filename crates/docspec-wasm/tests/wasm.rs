@@ -106,6 +106,22 @@ mod tests {
     }
 
     #[test]
+    fn unknown_output_format_is_reported_before_a_bad_document() {
+        assert_eq!(
+            run(b"not a zip", "docx", "tiptap"),
+            Err("unsupported output format: \"tiptap\"".to_owned())
+        );
+    }
+
+    #[test]
+    fn unknown_input_format_is_reported_before_an_unknown_output_format() {
+        assert_eq!(
+            run(b"x", "pdf", "tiptap"),
+            Err("unsupported input format: \"pdf\"".to_owned())
+        );
+    }
+
+    #[test]
     fn docx_that_is_not_a_zip_is_an_error() {
         assert_eq!(
             run(b"not a zip", "docx", "blocknote"),

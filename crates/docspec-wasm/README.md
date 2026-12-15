@@ -41,8 +41,8 @@ when a format name is unknown or the document cannot be converted.
 |            | `markdown`      |
 
 These are the same names the CLI takes for `--from` and `--to`, and the same pipeline: empty
-headings and paragraphs are dropped. See the [`docspec`](https://docs.rs/docspec) crate docs
-for what each reader and writer preserves.
+headings, block quotes and paragraphs are dropped. See the [`docspec`](https://docs.rs/docspec)
+crate docs for what each reader and writer preserves.
 
 ## Limits
 
