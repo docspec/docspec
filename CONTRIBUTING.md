@@ -226,7 +226,7 @@ Example:
 
 ## Versioning
 
-DocSpec uses a single ecosystem version across all 12 crates. The version lives in `[workspace.package].version` in the root `Cargo.toml`, and every crate inherits it via `version.workspace = true`. Internal crate-to-crate dependencies are declared in `[workspace.dependencies]` and track the workspace version exactly.
+DocSpec uses a single ecosystem version across all crates. The version lives in `[workspace.package].version` in the root `Cargo.toml`, and every crate inherits it via `version.workspace = true`. Internal crate-to-crate dependencies are declared in `[workspace.dependencies]` and track the workspace version exactly.
 
 SemVer applies at the ecosystem level:
 
