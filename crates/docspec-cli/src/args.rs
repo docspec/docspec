@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use clap::builder::{PossibleValue, PossibleValuesParser, TypedValueParser};
 use clap::{Parser, Subcommand, ValueEnum};
 
 /// Exit-status list for `--help`. Keep in step with `EXIT_STATUS_ROFF` in
@@ -47,8 +48,8 @@ pub struct ConvertArgs {
     pub color: ColorChoice,
 
     /// Input format (auto-detected from extension if omitted).
-    #[arg(short, long)]
-    pub from: Option<CliInputFormat>,
+    #[arg(short, long, value_parser = input_format_parser())]
+    pub from: Option<docspec::InputFormat>,
 
     /// Input file (use `-` or omit for stdin).
     #[arg(value_name = "FILE")]
@@ -59,8 +60,8 @@ pub struct ConvertArgs {
     pub output: Option<PathBuf>,
 
     /// Output format (auto-detected from extension if omitted).
-    #[arg(short, long)]
-    pub to: Option<CliOutputFormat>,
+    #[arg(short, long, value_parser = output_format_parser())]
+    pub to: Option<docspec::OutputFormat>,
 }
 
 /// Arguments for the `http` subcommand.
@@ -93,46 +94,63 @@ pub enum ColorChoice {
     Never,
 }
 
-/// Input format for document conversion.
-#[derive(Clone, Copy, Debug, ValueEnum)]
-#[non_exhaustive]
-pub enum CliInputFormat {
-    /// DOCX — supported: headings, tables, lists, hyperlinks, images, run styles.
-    #[value(name = "docx")]
-    Docx,
-    /// HTML — EXPERIMENTAL: `<p>` and its text only; all other tags are dropped.
-    #[value(name = "html")]
-    Html,
-    /// Markdown — supported: `CommonMark` plus GFM tables and strikethrough.
-    #[value(name = "markdown")]
-    Markdown,
-    /// ODT — experimental: only paragraphs, headings, and their text are read.
-    #[value(name = "odt")]
-    Odt,
+/// Parses `--from`. The names come from [`docspec::InputFormat`]; only the help text lives here.
+fn input_format_parser() -> impl TypedValueParser<Value = docspec::InputFormat> {
+    let values: Vec<PossibleValue> = docspec::InputFormat::ALL
+        .iter()
+        .map(|&format| PossibleValue::new(format.name()).help(input_format_help(format)))
+        .collect();
+    PossibleValuesParser::new(values).try_map(|name| name.parse::<docspec::InputFormat>())
 }
 
-/// Output format for document conversion.
-#[derive(Clone, Copy, Debug, ValueEnum)]
-#[non_exhaustive]
-pub enum CliOutputFormat {
-    /// `BlockNote` JSON — supported: headings, lists, tables, links, images, styles.
-    #[value(name = "blocknote")]
-    Blocknote,
-    /// HTML5 — EXPERIMENTAL: paragraphs, headings and thematic breaks, text only;
-    /// lists, tables, links and images are silently dropped.
-    #[value(name = "html")]
-    Html,
-    /// `oxa.dev` JSON — EXPERIMENTAL: paragraphs, headings, thematic breaks and text
-    /// only; lists, tables, links and images are silently dropped.
-    #[value(name = "oxa")]
-    Oxa,
-    /// Pandoc native — EXPERIMENTAL: paragraphs, headings, styles and code only;
-    /// no lists, tables, links or images.
-    #[value(name = "pandoc-native")]
-    PandocNative,
-    /// Markdown — EXPERIMENTAL: paragraphs and headings only, text only.
-    #[value(name = "markdown")]
-    Markdown,
+/// One-line `--help` description of an input format.
+const fn input_format_help(format: docspec::InputFormat) -> &'static str {
+    match format {
+        docspec::InputFormat::Docx => {
+            "DOCX — supported: headings, tables, lists, hyperlinks, images, run styles"
+        }
+        docspec::InputFormat::Html => {
+            "HTML — EXPERIMENTAL: `<p>` and its text only; all other tags are dropped"
+        }
+        docspec::InputFormat::Markdown => {
+            "Markdown — supported: `CommonMark` plus GFM tables and strikethrough"
+        }
+        docspec::InputFormat::Odt => {
+            "ODT — experimental: only paragraphs, headings, and their text are read"
+        }
+        _ => "",
+    }
+}
+
+/// Parses `--to`. The names come from [`docspec::OutputFormat`]; only the help text lives here.
+fn output_format_parser() -> impl TypedValueParser<Value = docspec::OutputFormat> {
+    let values: Vec<PossibleValue> = docspec::OutputFormat::ALL
+        .iter()
+        .map(|&format| PossibleValue::new(format.name()).help(output_format_help(format)))
+        .collect();
+    PossibleValuesParser::new(values).try_map(|name| name.parse::<docspec::OutputFormat>())
+}
+
+/// One-line `--help` description of an output format.
+const fn output_format_help(format: docspec::OutputFormat) -> &'static str {
+    match format {
+        docspec::OutputFormat::Blocknote => {
+            "`BlockNote` JSON — supported: headings, lists, tables, links, images, styles"
+        }
+        docspec::OutputFormat::Html => {
+            "HTML5 — EXPERIMENTAL: paragraphs, headings and thematic breaks, text only; lists, tables, links and images are silently dropped"
+        }
+        docspec::OutputFormat::Oxa => {
+            "`oxa.dev` JSON — EXPERIMENTAL: paragraphs, headings, thematic breaks and text only; lists, tables, links and images are silently dropped"
+        }
+        docspec::OutputFormat::PandocNative => {
+            "Pandoc native — EXPERIMENTAL: paragraphs, headings, styles and code only; no lists, tables, links or images"
+        }
+        docspec::OutputFormat::Markdown => {
+            "Markdown — EXPERIMENTAL: paragraphs and headings only, text only"
+        }
+        _ => "",
+    }
 }
 
 #[cfg(test)]
@@ -164,8 +182,8 @@ mod tests {
             Commands::Http(_) => std::process::abort(),
         };
         assert!(
-            matches!(args.to, Some(CliOutputFormat::Markdown)),
-            "expected CliOutputFormat::Markdown, got {:?}",
+            matches!(args.to, Some(docspec::OutputFormat::Markdown)),
+            "expected docspec::OutputFormat::Markdown, got {:?}",
             args.to
         );
     }
@@ -185,8 +203,8 @@ mod tests {
             Commands::Http(_) => std::process::abort(),
         };
         assert!(
-            matches!(args.to, Some(CliOutputFormat::Html)),
-            "expected CliOutputFormat::Html, got {:?}",
+            matches!(args.to, Some(docspec::OutputFormat::Html)),
+            "expected docspec::OutputFormat::Html, got {:?}",
             args.to
         );
     }
@@ -206,8 +224,8 @@ mod tests {
             Commands::Http(_) => std::process::abort(),
         };
         assert!(
-            matches!(args.to, Some(CliOutputFormat::Oxa)),
-            "expected CliOutputFormat::Oxa, got {:?}",
+            matches!(args.to, Some(docspec::OutputFormat::Oxa)),
+            "expected docspec::OutputFormat::Oxa, got {:?}",
             args.to
         );
     }
@@ -227,8 +245,8 @@ mod tests {
             Commands::Http(_) => std::process::abort(),
         };
         assert!(
-            matches!(args.to, Some(CliOutputFormat::PandocNative)),
-            "expected CliOutputFormat::PandocNative, got {:?}",
+            matches!(args.to, Some(docspec::OutputFormat::PandocNative)),
+            "expected docspec::OutputFormat::PandocNative, got {:?}",
             args.to
         );
     }

@@ -3,7 +3,6 @@
 
 mod args;
 mod commands;
-mod conversions;
 mod error;
 mod format;
 

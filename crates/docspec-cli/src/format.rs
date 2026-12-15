@@ -9,12 +9,12 @@ use crate::error::{CliError, Result};
 /// Uses explicit format if provided, otherwise detects from path extension via the facade.
 /// Returns an error with the provided message if format cannot be determined.
 pub fn resolve_input_format(
-    explicit: Option<crate::args::CliInputFormat>,
+    explicit: Option<docspec::InputFormat>,
     path: Option<&Path>,
     error_message: &str,
 ) -> Result<docspec::InputFormat> {
     if let Some(format) = explicit {
-        return Ok(format.into());
+        return Ok(format);
     }
     if let Some(p) = path {
         if let Some(format) = docspec::detect_input_format(p) {
@@ -32,11 +32,11 @@ pub fn resolve_input_format(
 /// Defaults to `BlockNote` when no output format can be detected: the `.json` extension is
 /// ambiguous between writers, so `oxa.dev` must be selected explicitly via `--to oxa`.
 pub fn resolve_output_format(
-    explicit: Option<crate::args::CliOutputFormat>,
+    explicit: Option<docspec::OutputFormat>,
     path: Option<&Path>,
 ) -> docspec::OutputFormat {
     if let Some(format) = explicit {
-        return format.into();
+        return format;
     }
     if let Some(p) = path {
         if let Some(format) = docspec::detect_output_format(p) {
@@ -84,9 +84,11 @@ mod tests {
 
     #[test]
     fn explicit_format_overrides_path_input() {
-        use crate::args::CliInputFormat;
-        let result =
-            resolve_input_format(Some(CliInputFormat::Html), Some(Path::new("doc.md")), "err");
+        let result = resolve_input_format(
+            Some(docspec::InputFormat::Html),
+            Some(Path::new("doc.md")),
+            "err",
+        );
         assert!(matches!(result, Ok(docspec::InputFormat::Html)));
     }
 
@@ -140,9 +142,10 @@ mod tests {
 
     #[test]
     fn explicit_format_overrides_path_output() {
-        use crate::args::CliOutputFormat;
-        let result =
-            resolve_output_format(Some(CliOutputFormat::Blocknote), Some(Path::new("doc.md")));
+        let result = resolve_output_format(
+            Some(docspec::OutputFormat::Blocknote),
+            Some(Path::new("doc.md")),
+        );
         assert!(matches!(result, docspec::OutputFormat::Blocknote));
     }
 
