@@ -411,10 +411,22 @@ fn headings_carry_their_outline_level() {
             paragraph("body"),
             heading(3, "three"),
             heading(1, "default"),
-            heading(10, "ten"),
+            heading(9, "ten"),
         ]
         .concat()
     );
+}
+
+#[test]
+fn outline_levels_above_nine_are_clamped() {
+    for level in ["200", "255"] {
+        assert_eq!(
+            body_events(&format!(
+                r#"<text:h text:outline-level="{level}">big</text:h>"#
+            )),
+            heading(9, "big")
+        );
+    }
 }
 
 #[test]

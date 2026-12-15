@@ -266,7 +266,8 @@ pub enum Event {
 
     /// Begin a heading of the given level.
     ///
-    /// Levels 1–6 are standard (HTML). DOCX/ODT/RTF support 1–9. Writers clamp
+    /// Levels 1–6 are standard (HTML). DOCX and RTF support 1–9. ODT allows
+    /// higher levels, which the ODT reader clamps to 9. Writers clamp
     /// higher levels to their format's maximum. Heading levels are 1-based (range
     /// 1–9); list item `level` (on [`Event::StartOrderedListItem`] and
     /// [`Event::StartUnorderedListItem`]) is 0-indexed.
