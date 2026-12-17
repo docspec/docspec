@@ -11,7 +11,7 @@ This crate is not published to crates.io or npm; you build it from the workspace
 ## Build it
 
 ```sh
-wasm-pack build crates/docspec-wasm --release --target web
+wasm-pack build bindings/wasm --release --target web
 ```
 
 Use `--target nodejs` for Node. `just wasm-smoke` builds the Node package and converts a

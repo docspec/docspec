@@ -73,8 +73,8 @@ jobs:
       - run: cargo check -p docspec-wasm --target wasm32-unknown-unknown --test wasm
       - run: cargo install wasm-pack --version 0.14.0 --locked
       # The same two commands as `just wasm-smoke`.
-      - run: wasm-pack build --release --target nodejs --out-dir pkg-node crates/docspec-wasm
-      - run: node scripts/wasm/smoke.cjs
+      - run: wasm-pack build --release --target nodejs --out-dir pkg-node bindings/wasm
+      - run: node bindings/wasm/packaging/smoke.cjs
 
   clippy:
     runs-on: ubuntu-latest

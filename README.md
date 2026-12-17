@@ -151,7 +151,7 @@ reach for the individual crates when you want the smallest possible dependency f
 - [`docspec-json`](crates/docspec-json) — streaming JSON emission primitives for custom writers
 - [`docspec-cli`](crates/docspec-cli) — the `docspec` command-line binary
 - [`docspec-http`](crates/docspec-http) — the HTTP conversion server
-- [`docspec-wasm`](crates/docspec-wasm) — WebAssembly bindings
+- [`docspec-wasm`](bindings/wasm) — WebAssembly bindings
 
 ## Documentation
 

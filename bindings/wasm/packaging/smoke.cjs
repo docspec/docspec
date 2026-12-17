@@ -3,8 +3,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const root = path.join(__dirname, "..", "..");
-const { convert } = require(path.join(root, "crates/docspec-wasm/pkg-node/docspec_wasm.js"));
+const root = path.join(__dirname, "..", "..", "..");
+const { convert } = require(path.join(root, "bindings/wasm/pkg-node/docspec_wasm.js"));
 
 const docx = fs.readFileSync(path.join(root, "tests/fixtures/docx/pandoc/inline_code.docx"));
 const output = convert(docx, "docx", "blocknote");

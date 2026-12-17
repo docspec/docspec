@@ -51,16 +51,16 @@ doc:
 # Coverage is informational: new code is held to 98% in review; workspace totals are not gated.
 coverage:
     cargo llvm-cov --workspace --lcov --output-path lcov.info \
-        --ignore-filename-regex "src/bin/|docspec-wasm/src/lib\.rs"
+        --ignore-filename-regex "src/bin/|bindings/[^/]+/src/lib\.rs"
     cargo llvm-cov report \
-        --ignore-filename-regex "src/bin/|docspec-wasm/src/lib\.rs"
+        --ignore-filename-regex "src/bin/|bindings/[^/]+/src/lib\.rs"
 
 # Run coverage and open HTML report
 coverage-html:
     cargo llvm-cov --workspace --html \
-        --ignore-filename-regex "src/bin/|docspec-wasm/src/lib\.rs"
+        --ignore-filename-regex "src/bin/|bindings/[^/]+/src/lib\.rs"
     cargo llvm-cov report \
-        --ignore-filename-regex "src/bin/|docspec-wasm/src/lib\.rs"
+        --ignore-filename-regex "src/bin/|bindings/[^/]+/src/lib\.rs"
 
 # Check spelling with typos
 typos:
@@ -72,16 +72,16 @@ taplo:
 
 # Build the WASM artifact for browser use (debug)
 wasm:
-    wasm-pack build --dev --target web crates/docspec-wasm
+    wasm-pack build --dev --target web bindings/wasm
 
 # Build the WASM artifact for browser use (release)
 wasm-release:
-    wasm-pack build --release --target web crates/docspec-wasm
+    wasm-pack build --release --target web bindings/wasm
 
 # Build the WASM artifact for Node and convert a DOCX inside it
 wasm-smoke:
-    wasm-pack build --release --target nodejs --out-dir pkg-node crates/docspec-wasm
-    node scripts/wasm/smoke.cjs
+    wasm-pack build --release --target nodejs --out-dir pkg-node bindings/wasm
+    node bindings/wasm/packaging/smoke.cjs
 
 # Clean build artifacts
 clean:
