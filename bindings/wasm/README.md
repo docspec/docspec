@@ -1,4 +1,4 @@
-# docspec-wasm
+# @docspec/wasm
 
 **WebAssembly bindings for the DocSpec document conversion library.**
 
@@ -6,27 +6,44 @@ A thin `wasm-bindgen` layer over the [`docspec`](https://docs.rs/docspec) facade
 function, `convert`, runs any DocSpec reader into any DocSpec writer inside the browser or
 Node, with no server round-trip. The document never leaves the device.
 
-This crate is not published to crates.io or npm; you build it from the workspace.
-
-## Build it
+## Install
 
 ```sh
-wasm-pack build bindings/wasm --release --target web
+npm install @docspec/wasm
 ```
 
-Use `--target nodejs` for Node. `just wasm-smoke` builds the Node package and converts a
-DOCX inside it.
+The version matches the DocSpec release it was built from. Release candidates go under the
+`next` dist-tag: `npm install @docspec/wasm@next`.
 
 ## Use it
 
+In a browser or with a bundler such as Vite or webpack, call `init()` once to fetch and
+instantiate the `.wasm`:
+
 ```js
-import init, { convert } from "./pkg/docspec_wasm.js";
+import init, { convert } from "@docspec/wasm";
 
 await init();
 const docx = new Uint8Array(await file.arrayBuffer());
 const output = convert(docx, "docx", "blocknote"); // Uint8Array
 const blocks = JSON.parse(new TextDecoder().decode(output));
 ```
+
+In Node, the module is ready as soon as it is imported. The same code works there too, since
+`init()` is a no-op in Node:
+
+```js
+import { readFile } from "node:fs/promises";
+import { convert } from "@docspec/wasm";
+
+const markdown = convert(await readFile("report.docx"), "docx", "markdown");
+console.log(new TextDecoder().decode(markdown));
+```
+
+CommonJS works as well: `const { convert } = require("@docspec/wasm");`.
+
+If you serve the `.wasm` yourself, pass its URL to `init()`. Bundlers can import it as
+`@docspec/wasm/docspec_wasm_bg.wasm`.
 
 `convert(input, from, to)` takes the document as a `Uint8Array` and returns the output as a
 `Uint8Array`. Every writer emits UTF-8 text. It throws an `Error` carrying DocSpec's message
@@ -51,6 +68,20 @@ crate docs for what each reader and writer preserves.
   large documents belong on the native CLI or server.
 - `convert` is synchronous. Call it from a Web Worker to keep the page responsive.
 - All readers and writers are compiled in; there is no per-format build yet.
+
+## Build it from the workspace
+
+This crate (`docspec-wasm`) is not published to crates.io. Building the npm package needs
+[`wasm-pack`](https://wasm-bindgen.github.io/wasm-pack/) and Node 24:
+
+```sh
+just wasm-package  # Node and web builds, assembled into bindings/wasm/dist
+just wasm-smoke    # install that package and convert a DOCX through every entry point
+```
+
+`packaging/` holds the assemble script and the smoke test. See
+[bindings/README.md](https://github.com/docspec/docspec/blob/main/bindings/README.md) for
+how bindings are laid out and released.
 
 ## Related
 

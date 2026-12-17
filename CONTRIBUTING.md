@@ -87,10 +87,11 @@ cargo run -p docspec-cli -- http --host 0.0.0.0 --port 8080
 ```bash
 just wasm          # wasm-pack build --dev --target web bindings/wasm
 just wasm-release  # the optimized build
-just wasm-smoke    # build for Node and convert a DOCX inside the .wasm (needs Node)
+just wasm-package  # assemble the @docspec/wasm npm package in bindings/wasm/dist
+just wasm-smoke    # install that package and convert a DOCX through it (needs Node 24)
 ```
 
-The output bundle lands in `bindings/wasm/pkg/`.
+`just wasm` and `just wasm-release` write to `bindings/wasm/pkg/`. Bindings for other runtimes follow the layout in [bindings/README.md](bindings/README.md).
 
 ### Docker
 

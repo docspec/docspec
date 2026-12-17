@@ -78,10 +78,16 @@ wasm:
 wasm-release:
     wasm-pack build --release --target web bindings/wasm
 
-# Build the WASM artifact for Node and convert a DOCX inside it
-wasm-smoke:
-    wasm-pack build --release --target nodejs --out-dir pkg-node bindings/wasm
-    node bindings/wasm/packaging/smoke.cjs
+# Build the @docspec/wasm npm package (Node and web builds) into bindings/wasm/dist
+wasm-package:
+    rm -rf bindings/wasm/dist
+    wasm-pack build --release --target nodejs --out-dir dist/node bindings/wasm
+    wasm-pack build --release --target web --out-dir dist/web bindings/wasm
+    node bindings/wasm/packaging/assemble.mjs
+
+# Install the @docspec/wasm package and convert a DOCX through every entry point
+wasm-smoke: wasm-package
+    node bindings/wasm/packaging/smoke.mjs
 
 # Clean build artifacts
 clean:

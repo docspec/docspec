@@ -30,6 +30,7 @@ The typical release flows like this:
 4. The maintainer merges the release PR.
 5. The `release-plz-release` job inside `ci.yml` runs after every check job in `ci.yml` passes on `main`. It executes release-plz, which tags `vX.Y.Z` and publishes all publishable crates to crates.io in topological order, with a 30-minute retry wrapper to handle index propagation lag.
 6. If release-plz reports that a release was created, the `docker-publish` job (also in `ci.yml`) calls `docker.yml` to build, push, sign, and attest the Docker image. The Docker image tags strip the Git tag's `v` prefix, so `v1.5.0` publishes `ghcr.io/docspec/api:1.5.0` plus `1.5`, `1`, and `latest`.
+7. In parallel, the `publish-npm-wasm` job (also in `ci.yml`) builds, smoke-tests, and publishes the WASM build to npm as `@docspec/wasm`. See [Bindings and npm Distribution](#bindings-and-npm-distribution).
 
 From merge to fully published artifacts typically takes 30 to 60 minutes, depending on crates.io index propagation.
 
@@ -41,7 +42,7 @@ Before merging a release PR, check:
 - **CHANGELOG diff is reasonable.** Skim the generated entries. They should match what actually landed. Entries that look garbled usually mean a commit message didn't follow the conventional format.
 - **No unexpected `Cargo.toml` mass-edits.** release-plz should only touch `version` fields and `[workspace.dependencies]` version pins. If you see other fields changing, investigate before merging.
 - **No `[workspace.dependencies]` drift.** All internal dependency version pins should match the new workspace version exactly.
-- **`docspec-wasm` shows a version bump but no publish line.** The wasm crate is `publish = false`. release-plz will still bump its version in `Cargo.toml` to keep it in sync, but it won't attempt to publish it. Confirm this is the case.
+- **`docspec-wasm` shows a version bump but no publish line.** The wasm crate is `publish = false`. release-plz will still bump its version in `Cargo.toml` to keep it in sync, but it won't attempt to publish it to crates.io. Confirm this is the case. The bumped version is the one the `publish-npm-wasm` job publishes to npm.
 
 If anything looks off, close the release PR, fix the underlying issue (usually a malformed commit message or a release-plz config problem), and let release-plz open a fresh PR.
 
@@ -252,13 +253,39 @@ git push origin v1.5.0
 
 **Trusted Publishing OIDC failure.** Check that the workflow filename in the crates.io TP config matches the failing workflow exactly (`ci.yml` for automated releases, or `publish-crate-manual.yml` for emergency single-crate publishes), the environment name is `release`, and the repository owner and name are correct. A single character mismatch causes a silent OIDC failure.
 
-## WASM and Future npm Distribution
+## Bindings and npm Distribution
 
-`docspec-wasm` is `publish = false`. The crate is tagged at the ecosystem version with every release, so it stays in sync with the rest of the workspace, but it never reaches crates.io.
+Bindings for other languages and runtimes live under `bindings/`. [bindings/README.md](bindings/README.md) sets the layout, naming, versioning, and release convention every binding follows. The binding crates are `publish = false`: they never reach crates.io, and ship only to their own registry.
 
-Today, there is no npm distribution. The wasm crate exists as a foundation for future browser and Node.js integration. When npm distribution is added, the team will need to decide whether to ship raw wasm-pack output or introduce a hand-written TypeScript wrapper that provides a more ergonomic API. Either way, the npm publish step will be a separate workflow, not part of `ci.yml`.
+Today that is one package: `bindings/wasm` (crate `docspec-wasm`) is published to npm as [`@docspec/wasm`](https://www.npmjs.com/package/@docspec/wasm). It contains the wasm-pack `nodejs` build (for Node, both `require` and `import`) and the `web` build (for browsers and bundlers), selected by the package's conditional `exports`.
 
-The ecosystem version tag (`vX.Y.Z`) will continue to apply to `docspec-wasm` even after npm distribution is added. The npm package version may or may not track the ecosystem version exactly, depending on how the TypeScript API evolves independently.
+**How it publishes.** After `release-plz-release` reports a release, the `publish-npm-wasm` job in `ci.yml` checks out the release tag, runs the same steps as `just wasm-smoke`, and publishes `bindings/wasm/dist` with npm Trusted Publishing (OIDC). npm attaches provenance automatically. The job is inline in `ci.yml`, not a separate workflow, because the npm Trusted Publisher pins the workflow filename and environment, exactly like crates.io.
+
+- **Version.** The npm version is always the ecosystem version. The job fails if the package version differs from the release tag.
+- **Release candidates.** A version with a pre-release part (`2.0.0-rc.1`) is published under the `next` dist-tag, so `npm install @docspec/wasm` keeps resolving to the latest stable release. A plain `X.Y.Z` is published as `latest`.
+- **Re-runs.** If the version is already on npm, the job logs "already published" and succeeds, so re-running a failed `CI` run is safe.
+
+### One-Time npm Setup
+
+npm only lets you configure a Trusted Publisher on a package that already exists, so the first version is published by hand:
+
+1. Make sure the [`docspec` npm organization](https://www.npmjs.com/org/docspec) exists and you are an owner.
+2. On a release tag checkout, run `just wasm-package`. It needs `wasm-pack` and Node 24.
+3. From `bindings/wasm/dist`, run `npm publish`, adding `--tag next` for a release candidate. `publishConfig.access` is already `public`.
+4. On npmjs.com, open `@docspec/wasm` > **Settings** > **Trusted Publisher** and add GitHub Actions with owner `docspec`, repository `docspec`, workflow filename `ci.yml`, and environment `release`.
+5. In the same settings, set **Publishing access** to "Require two-factor authentication and disallow tokens".
+
+From the next release on, `publish-npm-wasm` publishes automatically.
+
+### npm Recovery
+
+- **Job failed before publishing.** Fix the cause and re-run the failed `CI` run.
+- **A broken version was published.** npm never lets you republish a version. Deprecate it with `npm deprecate @docspec/wasm@X.Y.Z "<reason>"`, then ship a patch release. Within 72 hours you can `npm unpublish` instead, but only if nothing depends on it.
+- **Trusted Publishing OIDC failure.** Check that the npm Trusted Publisher settings name `ci.yml` and `release` exactly, and that the job still has `id-token: write`.
+
+### Adding a Binding
+
+Follow [bindings/README.md](bindings/README.md): put the crate at `bindings/<target>/`, give it `just <target>-package` and `just <target>-smoke` recipes, add a PR job that runs them, and add a `publish-<registry>-<target>` job next to `publish-npm-wasm`. Then add a one-time setup section here for its registry.
 
 ## Historical Notes
 

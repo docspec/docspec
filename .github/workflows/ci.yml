@@ -55,7 +55,7 @@ jobs:
           done
 
   wasm:
-    name: WASM build and Node smoke test
+    name: WASM build and npm package smoke test
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -72,9 +72,14 @@ jobs:
       # Compile the non-Send reader regression with the WASM target as well.
       - run: cargo check -p docspec-wasm --target wasm32-unknown-unknown --test wasm
       - run: cargo install wasm-pack --version 0.14.0 --locked
-      # The same two commands as `just wasm-smoke`.
-      - run: wasm-pack build --release --target nodejs --out-dir pkg-node bindings/wasm
-      - run: node bindings/wasm/packaging/smoke.cjs
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # The same commands as `just wasm-smoke`.
+      - run: wasm-pack build --release --target nodejs --out-dir dist/node bindings/wasm
+      - run: wasm-pack build --release --target web --out-dir dist/web bindings/wasm
+      - run: node bindings/wasm/packaging/assemble.mjs
+      - run: node bindings/wasm/packaging/smoke.mjs
 
   clippy:
     runs-on: ubuntu-latest
@@ -258,3 +263,59 @@ jobs:
       sign: true
       ref: ${{ needs.release-plz-release.outputs.release_tag }}
       tag_name: ${{ needs.release-plz-release.outputs.release_tag }}
+
+  # Publishes the WASM build to npm as @docspec/wasm. Follows the per-binding
+  # release convention in bindings/README.md. Inline here, not a reusable
+  # workflow, because the npm Trusted Publisher pins this file (`ci.yml`) and
+  # the `release` environment, the same as crates.io.
+  publish-npm-wasm:
+    name: Publish @docspec/wasm to npm
+    needs: release-plz-release
+    if: needs.release-plz-release.outputs.releases_created == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write       # OIDC for npm Trusted Publishing and provenance
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-plz-release.outputs.release_tag }}
+          lfs: true
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: cargo install wasm-pack --version 0.14.0 --locked
+      # Node 24 bundles npm 11.5.1 or newer, which Trusted Publishing needs.
+      # No registry-url: that would write an .npmrc expecting a token.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # The same commands as `just wasm-smoke`.
+      - run: wasm-pack build --release --target nodejs --out-dir dist/node bindings/wasm
+      - run: wasm-pack build --release --target web --out-dir dist/web bindings/wasm
+      - run: node bindings/wasm/packaging/assemble.mjs
+      - run: node bindings/wasm/packaging/smoke.mjs
+      - name: Publish to npm
+        working-directory: bindings/wasm/dist
+        env:
+          RELEASE_TAG: ${{ needs.release-plz-release.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          if [ "v${version}" != "${RELEASE_TAG}" ]; then
+            echo "::error::package version ${version} does not match release tag ${RELEASE_TAG}" >&2
+            exit 1
+          fi
+          published=$(npm view "@docspec/wasm@${version}" version 2>/dev/null || true)
+          if [ "${published}" = "${version}" ]; then
+            echo "@docspec/wasm@${version} already published; skipping"
+            exit 0
+          fi
+          # A release candidate goes to `next` so it never becomes `latest`.
+          dist_tag=latest
+          if [[ "${version}" == *-* ]]; then
+            dist_tag=next
+          fi
+          npm publish --tag "${dist_tag}"
