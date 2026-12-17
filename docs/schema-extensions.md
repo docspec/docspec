@@ -1,0 +1,328 @@
+# Schema Extensions: Proposal
+
+BlockNote, TipTap and ProseMirror let an application add its own node types to the editor schema. DocSpec's event set is fixed, so a document can never be converted into such a node. This document proposes a way to make the event model extensible, reports what a prototype showed, and compares the design with its alternatives.
+
+**Status: proposal.** None of the API below exists on `main`. A prototype of the core, HTML reader and BlockNote writer parts was built to test the design; it lives on the branch [`extensible-schema-poc`](https://github.com/docspec/docspec/tree/extensible-schema-poc) and is not part of this document's pull request. The attribute typing, the shared extensions description and the WebAssembly, CLI and HTTP parts were not prototyped. Each section says which is which.
+
+## The problem
+
+An editor built on BlockNote might define an `alert` block:
+
+```json
+{ "type": "alert", "props": { "type": "warning" }, "content": [ ... ], "children": [] }
+```
+
+DocSpec has no `StartAlert` event, and adding one to core for every application's blocks does not scale: core would have to know every schema anyone builds. The question is how a node that core has never heard of can travel from a reader to a writer.
+
+## The design
+
+Core carries one generic, named container. The reader and the writer are each told what the name means on their side; core never learns it.
+
+```text
+HTML                        events                              BlockNote
+<x-alert type="warning">    StartCustomBlock {                  { "type": "alert",
+  Back up first.              name: "alert",                      "props": { "type": "warning" },
+</x-alert>                    attributes: { type: "warning" }     "content": [ ...text... ],
+                            }                                     "children": [] }
+                            StartParagraph, Text, EndParagraph
+                            EndCustomBlock
+```
+
+### Core (prototyped)
+
+Two event variants and two supporting types in `docspec-core`:
+
+```rust
+pub enum Event {
+    // ...
+    /// Begin a custom (schema-extension) block.
+    StartCustomBlock {
+        /// Free-form attributes of the block, keyed by attribute name.
+        attributes: Attributes,
+        /// Optional block identifier.
+        id: Option<String>,
+        /// Name identifying the kind of custom block, e.g. "alert".
+        name: String,
+    },
+    /// End a custom (schema-extension) block.
+    EndCustomBlock,
+}
+
+#[non_exhaustive]
+pub enum AttributeValue {
+    Boolean(bool),
+    Integer(u32),
+    String(String),
+}
+
+/// Ordered by key, so attributes are read and written in a deterministic order.
+pub type Attributes = BTreeMap<String, AttributeValue>;
+```
+
+`Event` is `#[non_exhaustive]`, so adding the variants is not a breaking change. `StackTrackingSink` tracks open containers by kind and needs a matching `BlockKind::CustomBlock` entry in its table.
+
+### The fallback rule (prototyped)
+
+One new well-formedness rule makes the extension safe for every sink that has not been told about it:
+
+> The children of a custom block MUST be well-formed block content on their own. Inline content is wrapped in a paragraph, never placed directly in the custom block.
+
+A sink that does not know a name can therefore ignore the `StartCustomBlock` / `EndCustomBlock` pair and process the children as if the wrapper were not there. The extension degrades to its plain content instead of disappearing. Existing writers get this behaviour without any change, because they already ignore events they do not handle.
+
+### HTML reader (prototyped)
+
+A custom element is registered against a custom block name:
+
+```rust
+let reader = HtmlReader::from_str(html).with_custom_element("x-alert", "alert");
+```
+
+- Each `<x-alert>` element becomes a `StartCustomBlock` / `EndCustomBlock` pair.
+- Text directly inside the element is wrapped in a paragraph, to satisfy the fallback rule.
+- A custom element ends the open paragraph. Its end tag also closes custom elements still open inside it, and end of input closes all of them.
+- Elements that are not registered are ignored, as today.
+
+### BlockNote writer (prototyped)
+
+A custom block name is registered against a block of the editor's schema:
+
+```rust
+let writer = BlockNoteWriter::new(output)
+    .with_custom_block("alert", CustomBlock::inline("alert"))
+    .with_custom_block("page-break", CustomBlock::without_content("pageBreak"));
+```
+
+- `CustomBlock::inline` describes a block whose BlockNote spec has `content: "inline"`. The writer absorbs the paragraph boundaries inside the custom block and puts the inline content into the block's `content[]`, the way it already treats paragraphs inside table cells.
+- `CustomBlock::without_content` describes a block with `content: "none"`. It is written with `"content": null`; anything inside the custom block follows as sibling blocks.
+- A custom block whose name is not registered is transparent.
+- Inside a table cell, custom blocks are lifted out after the table like other block-level content.
+
+## Attributes
+
+### What the prototype does
+
+- `StartCustomBlock` carries the `Attributes` map shown above.
+- The HTML reader copies every attribute of the custom element into the map as a **string**, except `id`, which becomes the block identifier. A valueless attribute such as `open` arrives as the empty string.
+- The BlockNote writer writes the map as the block's `props`, in key order. Booleans and integers are written as JSON booleans and numbers. `props` is omitted when the map is empty.
+
+So `<x-alert type="warning" priority="2">` produces `"props": {"priority": "2", "type": "warning"}`: `priority` is the string `"2"`, not a number. Booleans and integers only appear when Rust code builds the event itself.
+
+### What is missing, and the proposed design (not prototyped)
+
+**Attribute types.** HTML and most other source formats only have string attributes, while a BlockNote `propSchema` declares each prop as a string, number or boolean. The extension description should declare the type of each attribute, and the reader should convert:
+
+| Declared type | Source value | Event value |
+| --- | --- | --- |
+| `string` | `type="warning"` | `String("warning")` |
+| `integer` | `priority="2"` | `Integer(2)` |
+| `boolean` | `open`, `open=""`, `open="true"` | `Boolean(true)` |
+| `boolean` | attribute absent, `open="false"` | attribute omitted, `Boolean(false)` |
+
+A value that does not parse as its declared type is a conversion error, in line with the fail-fast rule. An attribute with no declared type stays a string.
+
+**Wider values.** `Integer(u32)` exists only because `docspec-json` writes no other number. A real implementation should carry `i64` and `f64`, which needs `write_number` variants in `docspec-json`. Arrays and nested objects are deliberately left out: BlockNote props are scalars, and scalar-only attributes keep events small and cheap to clone. `AttributeValue` is `#[non_exhaustive]`, so they can be added later if ProseMirror or TipTap targets need them.
+
+**Renaming.** Source and target may disagree on a name (`data-kind` in HTML, `type` in BlockNote). The description should allow a per-side attribute name, defaulting to the same name on both sides.
+
+**Unknown attributes.** The prototype passes every attribute through to `props`. Once types are declared, the writer could instead write only declared attributes, so stray HTML attributes such as `class` do not end up in the document. This is an open question below.
+
+## One description for every entry point (not prototyped)
+
+The prototype registers extensions through Rust builder methods on one reader and one writer. That is not enough: the CLI, the HTTP server and the WebAssembly binding construct readers and writers through the `docspec` facade (`AnyReader`, `AnyWriter`) and have no access to those builders.
+
+The registration is plain data, not callbacks, so it can be described once and handed to every entry point. The proposal is a single extensions description, keyed by custom block name:
+
+```json
+{
+  "customBlocks": {
+    "alert": {
+      "attributes": {
+        "type": "string",
+        "priority": "integer",
+        "open": "boolean"
+      },
+      "html": { "element": "x-alert" },
+      "blocknote": { "type": "alert", "content": "inline" }
+    },
+    "page-break": {
+      "html": { "element": "x-page-break" },
+      "blocknote": { "type": "pageBreak", "content": "none" }
+    }
+  }
+}
+```
+
+Each format reads only its own key. A format without a key for a block treats it as unregistered: a reader does not produce it, and a writer falls back to the children.
+
+In Rust this becomes one type in the `docspec` facade, passed when the reader and writer are built:
+
+```rust
+/// Parsed extensions description. `Deserialize` behind a `serde` feature.
+pub struct Extensions { /* custom blocks keyed by name */ }
+
+let reader = AnyReader::from_reader_with(input_format, input, &extensions)?;
+let writer = AnyWriter::with_extensions(output_format, output, &extensions);
+```
+
+`AnyReader` and `AnyWriter` forward the relevant part to the reader or writer they construct, using the builder methods from the prototype. Formats that do not support custom blocks ignore it.
+
+## WebAssembly (not prototyped)
+
+Today the binding exposes one function, `convert(input, from, to)`, and a JavaScript caller cannot register an extension. This matters most for this feature: the application that defines a custom BlockNote block is a JavaScript application, and it is the natural place to describe it.
+
+### Proposed API
+
+`convert` takes an optional fourth argument holding the extensions description above:
+
+```js
+import init, { convert } from "docspec-wasm";
+
+await init();
+const output = convert(html, "html", "blocknote", {
+  customBlocks: {
+    alert: {
+      attributes: { type: "string", priority: "integer" },
+      html: { element: "x-alert" },
+      blocknote: { type: "alert", content: "inline" },
+    },
+  },
+});
+const blocks = JSON.parse(new TextDecoder().decode(output));
+```
+
+Calls with three arguments keep working unchanged.
+
+On the Rust side:
+
+```rust
+#[wasm_bindgen]
+pub fn convert(
+    input: Vec<u8>,
+    from: &str,
+    to: &str,
+    options: JsValue, // undefined when omitted
+) -> Result<Vec<u8>, JsError> {
+    let extensions: docspec::Extensions = if options.is_undefined() {
+        docspec::Extensions::default()
+    } else {
+        serde_wasm_bindgen::from_value(options)?
+    };
+    // build AnyReader and AnyWriter with `extensions`, then pipe as today
+}
+```
+
+A malformed description throws a JavaScript `Error` before the document is read, the same way an unknown format name does today.
+
+### Why data rather than JavaScript callbacks
+
+The alternative is to let JavaScript pass a function that is called for each custom block and returns the JSON to write. It is more flexible, but:
+
+- every call crosses the WebAssembly boundary, which is slow on a per-event path;
+- a callback that writes into the middle of the writer's output can produce an invalid document;
+- the same extension could not be reused from the CLI or the HTTP server.
+
+A data description covers the common case (rename a block, pass typed props through) and is the same description for all entry points. A callback hook can be added later for cases the description cannot express.
+
+### What it costs
+
+- **New dependencies.** `docspec-wasm` depends only on `wasm-bindgen` today. Reading an options object needs `serde` and `serde-wasm-bindgen` (or `serde_json`, if the options are passed as a JSON string instead). This increases the size of the `.wasm` file; the increase should be measured before choosing between the two.
+- **TypeScript types.** The generated `.d.ts` would type the argument as `any`. A hand-written interface for the description should be shipped with the package, via a `typescript_custom_section`.
+- **Keeping the editor and the description in sync.** The BlockNote block spec and the DocSpec description are written separately. A small JavaScript helper that derives the `blocknote` part and the attribute types from a BlockNote block spec's `type`, `content` and `propSchema` would remove the duplication. It belongs in a JavaScript package, not in the Rust crates.
+
+### CLI and HTTP server
+
+The same description serves both, and neither was prototyped:
+
+- CLI: `docspec convert --extensions extensions.json --to blocknote input.html --output output.json`.
+- HTTP: the server loads one description at start-up from a configured path. Accepting a description per request is possible but turns it into untrusted input that needs size limits.
+
+## Prototype results
+
+What the prototype on `extensible-schema-poc` showed, for the parts marked "prototyped":
+
+- **It works end to end.** An HTML custom element converts to a custom BlockNote block with its props, through the unchanged `pipe` function:
+
+  ```html
+  <p>Before deploying:</p><x-alert type="warning">Back up the database first.</x-alert><p>Then run the migration.</p>
+  ```
+
+  ```json
+  [
+    { "type": "paragraph", "content": [{ "type": "text", "text": "Before deploying:", "styles": {} }], "children": [] },
+    { "type": "alert", "props": { "type": "warning" },
+      "content": [{ "type": "text", "text": "Back up the database first.", "styles": {} }], "children": [] },
+    { "type": "paragraph", "content": [{ "type": "text", "text": "Then run the migration.", "styles": {} }], "children": [] }
+  ]
+  ```
+
+- **No existing writer had to change.** The Markdown writer was not touched, and a test confirmed it writes a custom block's paragraph as an ordinary paragraph. The other writers were not tested individually; they compiled unchanged because they already carry a wildcard arm.
+- **Nothing that existed broke.** All existing workspace tests passed unchanged, and `cargo clippy --workspace --all-targets` was clean under the workspace's `pedantic` and `restriction` lints.
+- **It stays streaming.** The reader keeps one tag name per open custom element. The writer keeps one small entry per open custom block. Neither buffers content. The one exception is a custom block inside a table cell, which is buffered and lifted out after the table like every other block in a cell (the existing behaviour tracked in #416).
+- **The change is small.** About 420 added lines of library source, doc comments included, across three crates, plus about 510 lines of tests.
+- **It is testable to the project's standard.** 24 new tests with exact-value assertions; 148 of the 149 new or changed executable source lines were covered. The uncovered line is the wildcard arm for future `AttributeValue` kinds, which cannot be reached.
+
+What it showed about the hard parts:
+
+- **Nesting is where the cost is.** BlockNote's inline-content blocks cannot hold block children in `content[]`. When a heading or list appears inside an inline custom block, the prototype ends the custom block and writes the rest as siblings. That is valid output, but the grouping is lost. Writing those blocks into the custom block's `children[]` needs more of the writer's container machinery.
+- **Paragraph boundaries are lost inside an inline custom block.** Two paragraphs concatenate without a separator, as they already do in table cells.
+- **Adapters that list container events must learn the new pair.** `StackTrackingSink` did. `SkipEmptyBlocks` only drops empty headings, block quotes and paragraphs, so an empty custom block such as a page break passes through it; this was read from the code, not tested.
+
+## Known limits of the design as proposed
+
+- Blocks only. Custom inline content and custom styles (ProseMirror marks) are not modelled.
+- Names are agreed out-of-band. Nothing checks that a reader and a writer mean the same thing by `"alert"`, and there is no namespacing.
+- Only the HTML reader and the BlockNote writer are covered. Each further format needs its own mapping: Markdown directives (`:::alert{type=warning}`) are the natural syntax for the Markdown reader and writer.
+
+## Alternatives considered
+
+### A typed event per feature
+
+Add `StartAlert`, `StartCallout` and so on to `Event` as needs arise. This is how DocSpec has grown so far, and it is the right answer for constructs many formats share: every writer can give a typed event a faithful rendering. It is the wrong answer for application-specific nodes. Core would need a release for each one, and it would accumulate events only one application understands. The two approaches combine well: a custom block that turns out to be common can be promoted to a typed event later.
+
+### Raw passthrough
+
+Pandoc's `RawBlock` carries a format name and a verbatim string that only the writer for that format emits. A reader could emit ready-made BlockNote JSON. It needs no schema knowledge anywhere, but the reader must know the target format, which breaks the decoupling of readers and writers that the architecture rests on. Other writers lose the content entirely, the content is a buffered string rather than a stream of events, and embedded images would bypass asset streaming.
+
+### Generic events: `Event<X>`
+
+Make the event type generic over an application-defined extension type, so extensions are checked at compile time. This gives the strongest typing, but the parameter spreads to `EventSource`, `EventSink`, every adapter, reader and writer, and the `AnyWriter` facade. Readers and writers from different authors could no longer be combined unless they agreed on `X`, and the CLI, HTTP server and WebAssembly binding, which are configured at run time, could not use it at all.
+
+### A handler trait or callback on the writer
+
+Instead of describing a custom block as data, let the application implement a trait (or, in WebAssembly, pass a function) that receives the event and writes JSON itself. This is the most flexible writer-side option: it can rename props, compute values, or emit several blocks. It cannot be driven from a CLI flag or a config file, it is slow across the WebAssembly boundary, and a handler that writes into the middle of the writer's output can produce an invalid document. It is not exclusive with the data description; it could be added behind the same registration if the description proves too narrow.
+
+### Convention on existing events
+
+Encode the extension in events that already exist, for example a block quote whose first line is `[!WARNING]` (the GitHub alert convention), and add an adapter or writer option that recognises it. This needs no core change and degrades naturally. It only works for extensions that resemble an existing block, it has nowhere to put arbitrary attributes, and a convention hidden in text is easy to trigger by accident.
+
+### A generic attributed container with classes
+
+Pandoc's `Div` and `Span` carry an identifier, a list of classes and key-value pairs, and filters give them meaning. The design here is the same idea with a single `name` instead of a class list. One name gives a writer an unambiguous lookup key; a class list would need a rule for which class decides the node type.
+
+### Other fallback rules
+
+For a sink that does not know a name, the alternatives to "ignore the wrapper, keep the children" are to drop the whole subtree or to fail the conversion. Dropping loses content silently. Failing makes every extension a breaking change for every writer that has not been taught about it. Keeping the children matches how the pipeline already treats unsupported events and loses only the grouping.
+
+## Suggested build order
+
+Each step is one pull request that builds and ships alone.
+
+1. **Core**: the event pair, `Attributes`, the well-formedness rule, the `StackTrackingSink` entry.
+2. **`docspec-json`**: signed and floating-point numbers, then widen `AttributeValue`.
+3. **BlockNote writer**: `with_custom_block`, including `children[]` nesting if question 3 below is answered yes.
+4. **HTML reader**: `with_custom_element`, with declared attribute types.
+5. **Facade**: `Extensions`, its JSON form, and the `AnyReader` / `AnyWriter` constructors.
+6. **WebAssembly**: the optional fourth argument and the TypeScript types.
+7. **CLI and HTTP server**: `--extensions` and the start-up configuration.
+
+Steps 1, 3 and 4 can start from the prototype branch.
+
+## Open questions
+
+1. **Is the data description enough?** It serves every entry point, including WebAssembly. A handler trait or callback is more flexible but tied to one entry point.
+2. **Should custom elements stay opt-in in the HTML reader?** Opt-in leaves existing conversions untouched. Mapping every hyphenated element automatically would need no reader configuration, but changes the event stream for existing input.
+3. **Do custom blocks need real nesting?** Supporting `children[]` for custom blocks is the largest piece of missing writer work.
+4. **Should the writer drop undeclared attributes?** Passing everything through is simplest; writing only declared attributes keeps stray source attributes out of the document.
+5. **Inline nodes and marks.** A `StartCustomInline` event and a `TextStyleKind::Custom` would follow the same pattern; whether they are needed depends on real schemas.
+6. **Options object or JSON string in WebAssembly?** An object is more natural to call; a string avoids one dependency. The size difference should decide.
+7. **Per-request extensions in the HTTP server?** Useful for multi-tenant deployments, but it makes the description untrusted input.
