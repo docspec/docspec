@@ -4,6 +4,8 @@ BlockNote, TipTap and ProseMirror let an application add its own node types to t
 
 **Status: proposal.** None of the API below exists on `main`. A prototype of the core, HTML reader and BlockNote writer parts was built to test the design; it lives on the branch [`extensible-schema-poc`](https://github.com/docspec/docspec/tree/extensible-schema-poc) and is not part of this document's pull request. The attribute typing, the shared extensions description and the WebAssembly, CLI and HTTP parts were not prototyped. Each section says which is which.
 
+The event pair and the hooks on the reader and writer are needed whichever way extensions are configured. How an application *supplies* its extensions is a separate choice, and this document describes three ways: a data description passed at run time, extensions written in Rust and compiled into a custom build, and an expression language inside the description. They are compared at the end.
+
 ## The problem
 
 An editor built on BlockNote might define an `alert` block:
@@ -235,6 +237,98 @@ The same description serves both, and neither was prototyped:
 
 - CLI: `docspec convert --extensions extensions.json --to blocknote input.html --output output.json`.
 - HTTP: the server loads one description at start-up from a configured path. Accepting a description per request is possible but turns it into untrusted input that needs size limits.
+
+## Extending in Rust and compiling your own build (not prototyped)
+
+Instead of passing extensions across the WebAssembly boundary at run time, an application can write them in Rust and compile its own DocSpec build. The extension level is then the Rust API, and nothing needs to be described as data.
+
+### It is a small crate, not a fork
+
+The published WebAssembly binding is about 45 lines: it parses the format names, builds a reader and a writer, and pipes one into the other. An application writes its own crate of that size, depending on the published DocSpec crates:
+
+```toml
+[package]
+name = "my-docspec"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+docspec-core = "2"
+docspec-html-reader = "2"
+docspec-blocknote-writer = "2"
+wasm-bindgen = "0.2"
+```
+
+```rust
+use std::io::Cursor;
+
+use docspec_blocknote_writer::{BlockNoteWriter, CustomBlock};
+use docspec_core::StackTrackingSink;
+use docspec_html_reader::HtmlReader;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub fn convert(input: Vec<u8>) -> Result<Vec<u8>, JsError> {
+    let reader = HtmlReader::from_reader(Cursor::new(input))
+        .map_err(|error| JsError::new(&error.to_string()))?
+        .with_custom_element("x-alert", "alert");
+    let mut output = Vec::new();
+    let writer = BlockNoteWriter::new(&mut output)
+        .with_custom_block("alert", CustomBlock::inline("alert"));
+    docspec_core::pipe(reader, StackTrackingSink::new(writer))
+        .map_err(|error| JsError::new(&error.to_string()))?;
+    Ok(output)
+}
+```
+
+```sh
+wasm-pack build --release --target web
+```
+
+The application then ships that `.wasm` file instead of the published `docspec-wasm` package. The builder methods are the ones from the prototype.
+
+### A handler becomes practical
+
+With no boundary to cross, an extension can be code instead of a fixed set of fields. The writer hook could take a function that decides, per block, how to write it:
+
+```rust
+let writer = BlockNoteWriter::new(&mut output).with_custom_block_fn(|block| {
+    // `block` exposes the event's name, id and attributes.
+    match block.name() {
+        "alert" => {
+            let kind = block.attribute_str("kind").unwrap_or("info");
+            Some(CustomBlock::inline("alert").with_prop("type", kind))
+        }
+        _ => None, // transparent, as for any unregistered block
+    }
+});
+```
+
+The function returns a description of the block (type, props, content kind) and the writer does the writing. That keeps the output valid, which a handler writing raw JSON could not guarantee. It covers renamed and computed props, defaults, and choosing the block type from an attribute.
+
+The same route allows what no description can express: an application can put its own adapter in the pipeline (an `EventSource` wrapping the reader) to reshape events before the writer sees them, for example to turn a run of sibling elements into one nested custom block.
+
+### What it buys
+
+- **No boundary problem.** No options object, no `serde` in the binding, no calls into JavaScript per event.
+- **Full power.** Anything Rust can compute, including the shape transformations a definition cannot describe.
+- **Smaller binaries.** A custom build includes only the readers and writers the application uses.
+- **Less for DocSpec to design and keep stable.** No description format, no CLI flag, no server configuration.
+
+### What it costs
+
+- **Audience.** The people defining custom BlockNote blocks are JavaScript developers. They need a Rust toolchain, `wasm-pack`, and a build step in CI.
+- **They leave the published package.** No `npm install` of a ready-made binding; they own their build and rebuild it on every DocSpec upgrade.
+- **The Rust API becomes the contract.** The builder methods and the handler signature must stay stable across releases, because applications compile against them.
+- **The same applies to the CLI and the server.** `docspec-http` is a library crate, so a custom server binary is conceivable; `docspec-cli` is a binary only. Neither has an entry point today that accepts a configured reader and writer, and what that would take was not investigated.
+
+### What DocSpec would provide
+
+- The core event pair and the reader and writer hooks (build steps 1 to 4 below).
+- A guide, "Build your own DocSpec binding", walking through the crate above.
+- A template repository with the crate, the `wasm-pack` command and a CI workflow, so the starting cost is a clone rather than a blank page.
 
 ## Prototype results
 
