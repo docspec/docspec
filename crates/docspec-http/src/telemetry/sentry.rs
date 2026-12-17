@@ -64,22 +64,34 @@ fn before_send(
     Some(event)
 }
 
-/// Returns the configured Sentry tracing layer.
-pub(in crate::telemetry) fn tracing_layer<S>() -> sentry::integrations::tracing::SentryLayer<S>
+/// Returns the configured Sentry tracing layers.
+///
+/// `ERROR`, `WARN`, and `INFO` spans become Sentry transactions and spans.
+/// `WARN`, `INFO`, and `DEBUG` events become breadcrumbs, `ERROR` events become
+/// Sentry error events, and `TRACE` events are ignored. The breadcrumb layer is
+/// installed before the error layer so breadcrumbs attach to captured errors.
+pub(in crate::telemetry) fn tracing_layer<S>() -> impl tracing_subscriber::Layer<S> + Send + Sync
 where
     S: tracing::Subscriber + for<'span> tracing_subscriber::registry::LookupSpan<'span>,
 {
-    sentry::integrations::tracing::layer().event_filter(|metadata| {
-        use sentry::integrations::tracing::EventFilter;
+    use sentry::integrations::tracing::{BreadcrumbLayer, ErrorLayer, SpanLayer};
+    use tracing::level_filters::LevelFilter;
+    use tracing_subscriber::{filter::filter_fn, Layer as _};
 
-        match *metadata.level() {
-            tracing::Level::ERROR => EventFilter::Event,
-            tracing::Level::WARN | tracing::Level::INFO | tracing::Level::DEBUG => {
-                EventFilter::Breadcrumb
-            }
-            tracing::Level::TRACE => EventFilter::Ignore,
-        }
-    })
+    // A `Vec` rather than `Layer::and_then`: chaining per-layer-filtered
+    // layers with `and_then` silently drops the breadcrumbs.
+    vec![
+        SpanLayer::new().with_filter(LevelFilter::INFO).boxed(),
+        BreadcrumbLayer::new()
+            .with_filter(filter_fn(|metadata| {
+                matches!(
+                    *metadata.level(),
+                    tracing::Level::WARN | tracing::Level::INFO | tracing::Level::DEBUG
+                )
+            }))
+            .boxed(),
+        ErrorLayer::new().with_filter(LevelFilter::ERROR).boxed(),
+    ]
 }
 
 /// Returns the Sentry tower hub binding layer.
@@ -280,5 +292,50 @@ mod tests {
             sentry::TracesSamplingStrategy::FixedRate(rate) if rate.to_bits() == f32::to_bits(0.5)
         ));
         Ok(())
+    }
+
+    fn emit_one_event_per_level() {
+        emit_trace_and_debug();
+        emit_info_warn_and_error();
+    }
+
+    fn emit_trace_and_debug() {
+        tracing::trace!("trace message");
+        tracing::debug!("debug message");
+    }
+
+    fn emit_info_warn_and_error() {
+        tracing::info!("info message");
+        tracing::warn!("warn message");
+        tracing::error!("error message");
+    }
+
+    #[test]
+    fn tracing_layer_captures_errors_with_breadcrumbs_and_ignores_trace() {
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        let subscriber = tracing_subscriber::registry().with(super::tracing_layer());
+        let events = sentry::test::with_captured_events(|| {
+            tracing::subscriber::with_default(subscriber, emit_one_event_per_level);
+        });
+
+        let messages: Vec<Option<&str>> = events
+            .iter()
+            .map(|event| event.message.as_deref())
+            .collect();
+        assert_eq!(messages, vec![Some("error message")]);
+        let breadcrumbs: Vec<Option<&str>> = events
+            .iter()
+            .flat_map(|event| event.breadcrumbs.iter())
+            .map(|breadcrumb| breadcrumb.message.as_deref())
+            .collect();
+        assert_eq!(
+            breadcrumbs,
+            vec![
+                Some("debug message"),
+                Some("info message"),
+                Some("warn message")
+            ]
+        );
     }
 }

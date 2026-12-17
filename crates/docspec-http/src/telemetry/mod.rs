@@ -36,11 +36,11 @@ pub fn init() -> TelemetryGuard {
     }
 }
 
-/// Returns a Sentry tracing layer when telemetry is initialized.
+/// Returns the Sentry tracing layers when telemetry is initialized.
 #[cfg(feature = "sentry")]
 #[must_use]
 #[inline]
-pub fn tracing_layer<S>() -> Option<::sentry::integrations::tracing::SentryLayer<S>>
+pub fn tracing_layer<S>() -> Option<impl tracing_subscriber::Layer<S> + Send + Sync>
 where
     S: tracing::Subscriber + for<'span> tracing_subscriber::registry::LookupSpan<'span>,
 {
