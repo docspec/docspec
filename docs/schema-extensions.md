@@ -330,6 +330,89 @@ The same route allows what no description can express: an application can put it
 - A guide, "Build your own DocSpec binding", walking through the crate above.
 - A template repository with the crate, the `wasm-pack` command and a CI workflow, so the starting cost is a clone rather than a blank page.
 
+## An expression language in the description (not prototyped)
+
+The data description is easy to pass around but can only express what its fields allow: a block type, a content kind, and attributes copied across. The Rust route can express anything but needs a compiler. A small expression language, in the style of `jq`, sits between the two: the description stays plain text that every entry point can carry, and individual values in it are computed.
+
+### What it would look like
+
+Anywhere the description takes a fixed value, it could take an expression evaluated against the custom block:
+
+```json
+{
+  "customBlocks": {
+    "alert": {
+      "html": { "element": "x-alert" },
+      "blocknote": {
+        "type": "if .attributes.kind == \"quote\" then \"callout\" else \"alert\" end",
+        "content": "inline",
+        "props": {
+          "type": ".attributes.kind // \"info\"",
+          "priority": ".attributes.priority | tonumber",
+          "dismissible": ".attributes | has(\"dismissible\")"
+        }
+      }
+    }
+  }
+}
+```
+
+The input to each expression is the start event as a JSON value:
+
+```json
+{ "name": "alert", "id": "a1", "attributes": { "kind": "warning", "priority": "2" } }
+```
+
+That covers, without Rust and without callbacks:
+
+- renaming attributes (`kind` in the source, `type` in the editor);
+- converting types (`tonumber`), which would replace the separate attribute type declarations;
+- defaults (`//`);
+- computed and conditional values, including choosing the block type.
+
+A real syntax would need a way to tell a literal string from an expression, for example a wrapper object (`{ "expr": "..." }`) or a prefix. The example above leaves that out.
+
+### The streaming limit
+
+`jq` works on a whole value. DocSpec has a stream, and must not buffer documents. The safe scope is therefore narrow: **an expression sees one start event** (name, id, attributes) and nothing else. That is a small, bounded value, evaluated once per custom block.
+
+An expression cannot see the block's content or its neighbours. Letting it do so would mean buffering the block's subtree, which is unbounded. So an expression language does not help with the hard cases described under "Prototype results": turning flat events into nested blocks, or lifting content out of a container. Those stay code.
+
+### Which language
+
+- **`jq` itself**, through an existing Rust implementation such as `jaq`. Familiar syntax and well documented elsewhere. `jq` is a complete programming language with recursion, so an expression can loop forever; expressions from untrusted users would need a step or time limit.
+- **A language designed to terminate**, such as CEL (Common Expression Language) or JMESPath. Less familiar, but safe to evaluate on input from strangers, which matters if the HTTP server ever accepts a description per request.
+- **A small DocSpec-specific subset**: paths, literals, a default operator, a few conversions and a conditional. Smallest and safest, but DocSpec would then own a language: its parser, its documentation and its compatibility promises.
+
+None of these was evaluated. The dependency size, in particular its effect on the `.wasm` file, and the maintenance state of the candidate crates would have to be checked before choosing.
+
+### What it costs
+
+- **A second thing to learn.** Users write JSON and an expression language, and get errors from both.
+- **Errors arrive late.** A description can be syntax-checked when it is loaded, but `tonumber` on `"abc"` only fails when a document contains it. By the fail-fast rule that fails the conversion.
+- **Dependency or maintenance weight**, as above.
+- **A ceiling that is still there.** It raises what a description can express, but stops at the streaming limit. Applications beyond it need the Rust route anyway.
+
+## Comparing the ways to supply extensions
+
+All four rest on the same core event pair and the same reader and writer hooks.
+
+| | Data description | Description with expressions | Rust, custom build | JavaScript callbacks |
+| --- | --- | --- | --- | --- |
+| Who can write an extension | Anyone who can write JSON | Anyone who can write JSON and learn the expression syntax | Rust developers | JavaScript developers |
+| Rename and pass attributes | Yes | Yes | Yes | Yes |
+| Computed and conditional values | No | Yes | Yes | Yes |
+| Reshape the structure | No | No | Yes, with an adapter | Only by buffering |
+| Works from the published npm package, CLI and server | Yes | Yes | No, needs a custom build | WebAssembly only |
+| Cost per event at the WebAssembly boundary | None | None | None | One call per custom block |
+| Can produce an invalid document | No | No | No, if the hook returns a description | Yes, if it writes JSON itself |
+| New work for DocSpec | Description format, facade plumbing, three entry points | The same, plus a language | A guide and a template | Binding only |
+| What DocSpec must keep stable | The description format | The format and the language | The Rust API | The callback signature |
+
+They are layers rather than rivals. The Rust API has to exist first, because the others are built on it. A data description is a thin layer over that API, and expressions are an extension of the description.
+
+A reasonable order is therefore: build the Rust API and document the custom build; add the data description when applications that cannot compile Rust ask for it; add expressions only if the description proves too narrow in practice. Each step is useful on its own and none blocks the next. Which of these to commit to is the first open question below.
+
 ## Prototype results
 
 What the prototype on `extensible-schema-poc` showed, for the parts marked "prototyped":
@@ -381,9 +464,9 @@ Pandoc's `RawBlock` carries a format name and a verbatim string that only the wr
 
 Make the event type generic over an application-defined extension type, so extensions are checked at compile time. This gives the strongest typing, but the parameter spreads to `EventSource`, `EventSink`, every adapter, reader and writer, and the `AnyWriter` facade. Readers and writers from different authors could no longer be combined unless they agreed on `X`, and the CLI, HTTP server and WebAssembly binding, which are configured at run time, could not use it at all.
 
-### A handler trait or callback on the writer
+### A handler that writes the output itself
 
-Instead of describing a custom block as data, let the application implement a trait (or, in WebAssembly, pass a function) that receives the event and writes JSON itself. This is the most flexible writer-side option: it can rename props, compute values, or emit several blocks. It cannot be driven from a CLI flag or a config file, it is slow across the WebAssembly boundary, and a handler that writes into the middle of the writer's output can produce an invalid document. It is not exclusive with the data description; it could be added behind the same registration if the description proves too narrow.
+Let the application implement a trait (or, in WebAssembly, pass a function) that receives the event and writes JSON directly. It can do anything, but a handler that writes into the middle of the writer's output can produce an invalid document, and across the WebAssembly boundary it costs a call per block. The Rust section above proposes the safer form: a function that returns a description of the block and leaves the writing to the writer.
 
 ### Convention on existing events
 
@@ -405,18 +488,25 @@ Each step is one pull request that builds and ships alone.
 2. **`docspec-json`**: signed and floating-point numbers, then widen `AttributeValue`.
 3. **BlockNote writer**: `with_custom_block`, including `children[]` nesting if question 3 below is answered yes.
 4. **HTML reader**: `with_custom_element`, with declared attribute types.
-5. **Facade**: `Extensions`, its JSON form, and the `AnyReader` / `AnyWriter` constructors.
-6. **WebAssembly**: the optional fourth argument and the TypeScript types.
-7. **CLI and HTTP server**: `--extensions` and the start-up configuration.
+5. **Guide and template** for building a custom binding. After this step, extending DocSpec in Rust is complete and usable.
+
+The remaining steps are only needed if extensions should also be supplied at run time:
+
+6. **Facade**: `Extensions`, its JSON form, and the `AnyReader` / `AnyWriter` constructors.
+7. **WebAssembly**: the optional fourth argument and the TypeScript types.
+8. **CLI and HTTP server**: `--extensions` and the start-up configuration.
+9. **Expressions** in the description, if the fixed fields prove too narrow.
 
 Steps 1, 3 and 4 can start from the prototype branch.
 
 ## Open questions
 
-1. **Is the data description enough?** It serves every entry point, including WebAssembly. A handler trait or callback is more flexible but tied to one entry point.
+1. **How far up the layers should DocSpec go?** Rust only, with a guide for custom builds; plus a data description for run-time use; plus expressions. See "Comparing the ways to supply extensions". The main trade-off is reach: the Rust route asks JavaScript developers to run a Rust build.
 2. **Should custom elements stay opt-in in the HTML reader?** Opt-in leaves existing conversions untouched. Mapping every hyphenated element automatically would need no reader configuration, but changes the event stream for existing input.
 3. **Do custom blocks need real nesting?** Supporting `children[]` for custom blocks is the largest piece of missing writer work.
 4. **Should the writer drop undeclared attributes?** Passing everything through is simplest; writing only declared attributes keeps stray source attributes out of the document.
 5. **Inline nodes and marks.** A `StartCustomInline` event and a `TextStyleKind::Custom` would follow the same pattern; whether they are needed depends on real schemas.
 6. **Options object or JSON string in WebAssembly?** An object is more natural to call; a string avoids one dependency. The size difference should decide.
 7. **Per-request extensions in the HTTP server?** Useful for multi-tenant deployments, but it makes the description untrusted input.
+8. **If expressions, which language?** `jq` is the most familiar but does not guarantee termination; CEL and JMESPath do; a DocSpec-specific subset is the smallest but is a language to maintain.
+9. **Should the Rust hook be a function or only fixed registrations?** A function returning a block description covers computed props without any expression language, for applications that build their own binding.
