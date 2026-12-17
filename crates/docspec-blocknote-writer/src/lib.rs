@@ -103,6 +103,53 @@
 //! - **Custom `style_type` markers**: `BlockNote`'s default schema has no equivalent field; the
 //!   `style_type` value from `StartOrderedListItem` / `StartUnorderedListItem` is silently dropped.
 //!
+//! # Custom Blocks
+//!
+//! A `BlockNote` editor can extend its schema with custom blocks. Register each one with
+//! [`BlockNoteWriter::with_custom_block`] to have the writer emit it for
+//! [`StartCustomBlock`](docspec_core::Event::StartCustomBlock) events of the same name:
+//!
+//! ```
+//! use docspec_blocknote_writer::{BlockNoteWriter, CustomBlock};
+//! use docspec_core::{AttributeValue, Attributes, Event, EventSink};
+//!
+//! let mut buf = Vec::<u8>::new();
+//! let mut writer =
+//!     BlockNoteWriter::new(&mut buf).with_custom_block("alert", CustomBlock::inline("alert"));
+//!
+//! let mut attributes = Attributes::new();
+//! attributes.insert("type".to_string(), AttributeValue::String("warning".to_string()));
+//!
+//! writer.handle_event(Event::StartDocument { id: None, language: None, metadata: None })?;
+//! writer.handle_event(Event::StartCustomBlock { attributes, id: None, name: "alert".to_string() })?;
+//! writer.handle_event(Event::StartParagraph { alignment: None, id: None })?;
+//! writer.handle_event(Event::Text { content: "Careful".to_string() })?;
+//! writer.handle_event(Event::EndParagraph)?;
+//! writer.handle_event(Event::EndCustomBlock)?;
+//! writer.handle_event(Event::EndDocument)?;
+//! writer.finish()?;
+//!
+//! assert_eq!(
+//!     String::from_utf8(buf)?,
+//!     concat!(
+//!         r#"[{"type":"alert","props":{"type":"warning"},"#,
+//!         r#""content":[{"type":"text","text":"Careful","styles":{}}],"children":[]}]"#,
+//!     )
+//! );
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! - The event's attributes become the block's `props`, in key order.
+//! - [`CustomBlock::inline`] blocks take the inline content of the paragraphs inside the
+//!   custom block as their `content[]`; paragraph boundaries are dropped, as in table cells.
+//!   A block-level child (heading, list item, table, ...) ends the custom block and is
+//!   emitted as its sibling, together with everything after it.
+//! - [`CustomBlock::without_content`] blocks are emitted with `"content": null`; anything
+//!   inside the custom block follows as sibling blocks.
+//! - A custom block whose name is **not registered** is transparent: the writer emits its
+//!   children as if the wrapper were not there.
+//! - Inside a table cell, custom blocks are lifted out like other block-level content.
+//!
 //! # Example
 //!
 //! ```
@@ -163,12 +210,61 @@
 
 pub mod palette;
 
+extern crate alloc;
+
+use alloc::collections::BTreeMap;
 use std::io::Write;
 
 use docspec_core::{
-    BlockKind, Depth, Error, Event, EventSink, ImageSource, Result, TextAlignment, TextStyleKind,
+    AttributeValue, Attributes, BlockKind, Depth, Error, Event, EventSink, ImageSource, Result,
+    TextAlignment, TextStyleKind,
 };
 use docspec_json::{JsonEmitter, Null, StrusonBackend};
+
+/// What a custom `BlockNote` block holds in its `content` field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CustomBlockContent {
+    /// `content` is an `InlineContent[]` array.
+    Inline,
+    /// The block has no content.
+    None,
+}
+
+/// How the writer emits one kind of custom block.
+///
+/// Describes a block of an extended `BlockNote` schema. Register it with
+/// [`BlockNoteWriter::with_custom_block`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomBlock {
+    /// The `type` of the emitted block.
+    block_type: String,
+    /// What the emitted block holds in `content`.
+    content: CustomBlockContent,
+}
+
+impl CustomBlock {
+    /// A custom block of type `block_type` that holds inline content
+    /// (`content: "inline"` in its `BlockNote` block spec).
+    #[inline]
+    #[must_use]
+    pub fn inline(block_type: &str) -> Self {
+        Self {
+            block_type: block_type.to_string(),
+            content: CustomBlockContent::Inline,
+        }
+    }
+
+    /// A custom block of type `block_type` that holds no content
+    /// (`content: "none"` in its `BlockNote` block spec).
+    #[inline]
+    #[must_use]
+    pub fn without_content(block_type: &str) -> Self {
+        Self {
+            block_type: block_type.to_string(),
+            content: CustomBlockContent::None,
+        }
+    }
+}
 
 /// Represents the kind of list (ordered or unordered).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -267,6 +363,9 @@ pub struct BlockNoteWriter<W: Write> {
     /// or neither yet (pending).
     blockquote_content_states: Vec<BlockquoteContentState>,
     context: BlockContext,
+    /// Registered custom blocks, keyed by the `name` of the `StartCustomBlock` events they
+    /// are emitted for.
+    custom_blocks: BTreeMap<String, CustomBlock>,
     /// Whether the writer is currently inside an open link inline container.
     in_link: bool,
     json: JsonEmitter<StrusonBackend<W>>,
@@ -289,6 +388,10 @@ pub struct BlockNoteWriter<W: Write> {
     /// Contains: `Blockquote`, `OrderedListItem`, `UnorderedListItem`, `Table` (tables listed for
     /// completeness but never serve as drain destinations per predicate).
     open_block_ancestors: Vec<BlockKind>,
+    /// One entry per open `StartCustomBlock`, innermost last: `Some(Inline)` while the
+    /// block emitted for it has its `content[]` array open, `Some(None)` once that block
+    /// is closed or if it never had content, and `None` if its name is not registered.
+    open_custom_blocks: Vec<Option<CustomBlockContent>>,
     open_styles: Vec<TextStyleKind>,
     table_depth: Depth,
 }
@@ -306,6 +409,15 @@ impl<W: Write> BlockNoteWriter<W> {
         self.close_open_link_if_any()?;
         self.close_content_block()?;
         self.context.in_text_block = false;
+        // An open custom block with inline content is always the open text block, because
+        // paragraphs inside it are absorbed. Closing it here, ahead of its `EndCustomBlock`
+        // (a block-level child arrived), leaves nothing for that event to close and lets
+        // later paragraphs inside the custom block emit as ordinary sibling blocks.
+        for open in &mut self.open_custom_blocks {
+            if *open == Some(CustomBlockContent::Inline) {
+                *open = Some(CustomBlockContent::None);
+            }
+        }
         Ok(())
     }
 
@@ -426,6 +538,67 @@ impl<W: Write> BlockNoteWriter<W> {
         Ok(())
     }
 
+    /// Opens the registered `BlockNote` block for a custom block, or nothing if `name` is
+    /// not registered.
+    fn handle_start_custom_block(
+        &mut self,
+        name: &str,
+        id: Option<&str>,
+        attributes: &Attributes,
+    ) -> Result<()> {
+        let Some(block) = self.custom_blocks.get(name).cloned() else {
+            self.open_custom_blocks.push(None);
+            return Ok(());
+        };
+        self.prepare_for_child_block()?;
+        self.json.open_object()?;
+        self.json.key("type").value(block.block_type.as_str())?;
+        self.write_id(id)?;
+        if !attributes.is_empty() {
+            self.json.key("props").object(|j| {
+                for (key, value) in attributes {
+                    match value {
+                        AttributeValue::Boolean(flag) => j.key(key).value(*flag)?,
+                        AttributeValue::Integer(number) => j.key(key).value(*number)?,
+                        AttributeValue::String(text) => j.key(key).value(text.as_str())?,
+                        // Attribute value kinds added to core later have no prop mapping yet.
+                        _ => {}
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        match block.content {
+            CustomBlockContent::Inline => {
+                self.json.key("content").open_array()?;
+                self.context.in_text_block = true;
+            }
+            CustomBlockContent::None => {
+                self.json.key("content").value(Null)?;
+                self.json.key("children").array(|_| Ok(()))?;
+                self.json.close_object()?;
+            }
+        }
+        self.open_custom_blocks.push(Some(block.content));
+        Ok(())
+    }
+
+    /// Closes the block emitted for the innermost open custom block, unless a block-level
+    /// child already ended it.
+    fn handle_end_custom_block(&mut self) -> Result<()> {
+        if self.open_custom_blocks.pop().flatten() == Some(CustomBlockContent::Inline) {
+            return self.close_text_block();
+        }
+        Ok(())
+    }
+
+    /// Whether a custom block with inline content is open. Paragraphs inside it are
+    /// absorbed: their inline content goes into the custom block's `content[]`.
+    fn in_custom_inline_content(&self) -> bool {
+        self.open_custom_blocks
+            .contains(&Some(CustomBlockContent::Inline))
+    }
+
     fn handle_divider(&mut self, id: Option<&str>) -> Result<()> {
         self.json.object(|j| {
             j.key("type").value("divider")?;
@@ -461,6 +634,9 @@ impl<W: Write> BlockNoteWriter<W> {
     }
 
     fn handle_end_paragraph(&mut self) -> Result<()> {
+        if self.in_custom_inline_content() {
+            return Ok(());
+        }
         if self.paragraph_is_list_item_child() && self.context.in_text_block {
             return self.close_text_block();
         }
@@ -631,7 +807,8 @@ impl<W: Write> BlockNoteWriter<W> {
         alignment: Option<&TextAlignment>,
     ) -> Result<()> {
         // Inside a table cell, BlockNote's content type is InlineContent[] — paragraph boundaries are absorbed.
-        if self.context.in_table_cell {
+        // The same holds inside a custom block with inline content.
+        if self.context.in_table_cell || self.in_custom_inline_content() {
             return Ok(());
         }
         // Second and subsequent paragraphs inside a list item dispatch as child paragraph blocks
@@ -1018,6 +1195,7 @@ impl<W: Write> BlockNoteWriter<W> {
             blockquote_depth: Depth::default(),
             blockquote_content_states: Vec::new(),
             context: BlockContext::default(),
+            custom_blocks: BTreeMap::new(),
             in_link: false,
             json: JsonEmitter::new(StrusonBackend::new(writer)),
             lifted_nested_events: Vec::new(),
@@ -1025,9 +1203,22 @@ impl<W: Write> BlockNoteWriter<W> {
             link_emitted_styled_text: false,
             list_stack: Vec::new(),
             open_block_ancestors: Vec::new(),
+            open_custom_blocks: Vec::new(),
             open_styles: Vec::new(),
             table_depth: Depth::default(),
         }
+    }
+
+    /// Registers a custom block of an extended `BlockNote` schema.
+    ///
+    /// [`StartCustomBlock`](Event::StartCustomBlock) events called `name` are emitted as
+    /// `block`, with the event's attributes as the block's `props`. Custom blocks with
+    /// any other name stay transparent. See "Custom Blocks" in the crate docs.
+    #[inline]
+    #[must_use]
+    pub fn with_custom_block(mut self, name: &str, block: CustomBlock) -> Self {
+        self.custom_blocks.insert(name.to_string(), block);
+        self
     }
 
     fn current_drain_destination(&self) -> DrainDestination {
@@ -1283,6 +1474,7 @@ impl<W: Write> BlockNoteWriter<W> {
             event,
             Event::StartHeading { .. }
                 | Event::StartBlockQuote { .. }
+                | Event::StartCustomBlock { .. }
                 | Event::StartPreformatted { .. }
                 | Event::StartOrderedListItem { .. }
                 | Event::StartUnorderedListItem { .. }
@@ -1295,6 +1487,7 @@ impl<W: Write> BlockNoteWriter<W> {
             event,
             Event::EndHeading
                 | Event::EndBlockQuote
+                | Event::EndCustomBlock
                 | Event::EndPreformatted
                 | Event::EndOrderedListItem
                 | Event::EndUnorderedListItem
@@ -1334,6 +1527,12 @@ impl<W: Write> EventSink for BlockNoteWriter<W> {
                 self.handle_paragraph(id.as_deref(), alignment.as_ref())
             }
             Event::EndParagraph => self.handle_end_paragraph(),
+            Event::StartCustomBlock {
+                attributes,
+                id,
+                name,
+            } => self.handle_start_custom_block(&name, id.as_deref(), &attributes),
+            Event::EndCustomBlock => self.handle_end_custom_block(),
             Event::StartBlockQuote { id } => {
                 self.prepare_for_child_block()?;
                 self.handle_blockquote(id.as_deref())

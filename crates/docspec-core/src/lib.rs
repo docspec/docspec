@@ -37,5 +37,6 @@ pub use stack::{block_kind_for_end, block_kind_for_start, BlockKind, StackTracki
 pub use style::{StyleStack, MAX_STYLE_DEPTH};
 pub use traits::{AssetHandle, EventSink, EventSource};
 pub use types::{
-    Author, Color, DocumentMeta, ImageSource, ListStyleType, TableHeaderScope, TextAlignment,
+    AttributeValue, Attributes, Author, Color, DocumentMeta, ImageSource, ListStyleType,
+    TableHeaderScope, TextAlignment,
 };

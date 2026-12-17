@@ -125,6 +125,16 @@ Common adapter patterns include:
 - **Counting adapters** track statistics without modifying the event stream. Count words, paragraphs, images, tables.
 - **Validating adapters** check invariants and fail fast if violated. Ensure every `StartParagraph` has a corresponding `EndParagraph`. Verify heading levels are within valid ranges.
 
+### Extending the schema
+
+The built-in events are the schema every reader and writer shares. Editors such as BlockNote, TipTap, and ProseMirror let an application add its own node types, and a fixed event set cannot name those. `StartCustomBlock` / `EndCustomBlock` is the escape hatch: a block identified by a `name`, carrying free-form attributes, wrapping ordinary block content.
+
+- A reader is told which source construct maps to which name. The HTML reader maps a registered custom element: `with_custom_element("x-alert", "alert")`.
+- A writer is told which name maps to which node of its target schema. The BlockNote writer maps a registered custom block: `with_custom_block("alert", CustomBlock::inline("alert"))`.
+- Every sink that has not been told about a name ignores the wrapper and processes its children, so an extension degrades to its plain content instead of disappearing.
+
+Core never learns what an "alert" is. Reader and writer agree on the name out-of-band, the same way a ProseMirror schema and its serializers do. This is a proof of concept: it covers block nodes only (no custom inline nodes or marks), and the CLI and HTTP server do not expose the registration yet. Run `cargo run -p docspec-blocknote-writer --example custom_block` to see it end to end. [Schema Extensions](docs/schema-extensions.md) describes the design, the results and the alternatives.
+
 The trait interfaces are intentionally minimal. A source has one main method: return the next event when requested. A sink has two methods: receive an event, and finish. This minimal surface area makes implementations straightforward.
 
 Testing is simplified by the clear interfaces. To test a source, connect it to a test sink that collects events. To test a sink, create a test source that emits known events.

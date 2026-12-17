@@ -30,6 +30,35 @@ mod tests {
     }
 
     #[test]
+    fn custom_block_is_transparent() {
+        assert_eq!(
+            run(vec![
+                Event::StartDocument {
+                    id: None,
+                    language: None,
+                    metadata: None,
+                },
+                Event::StartCustomBlock {
+                    attributes: docspec_core::Attributes::new(),
+                    id: None,
+                    name: "alert".to_string(),
+                },
+                Event::StartParagraph {
+                    alignment: None,
+                    id: None,
+                },
+                Event::Text {
+                    content: "Careful".to_string(),
+                },
+                Event::EndParagraph,
+                Event::EndCustomBlock,
+                Event::EndDocument,
+            ]),
+            "Careful\n\n"
+        );
+    }
+
+    #[test]
     fn start_document_then_end_document_no_blocks() {
         assert_eq!(
             run(vec![

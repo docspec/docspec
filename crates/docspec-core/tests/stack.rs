@@ -200,6 +200,20 @@ mod tests {
     }
 
     #[test]
+    fn block_kind_for_custom_block() {
+        let start = Event::StartCustomBlock {
+            attributes: docspec_core::Attributes::new(),
+            id: None,
+            name: "alert".to_string(),
+        };
+        assert_eq!(block_kind_for_start(&start), Some(BlockKind::CustomBlock));
+        assert_eq!(
+            block_kind_for_end(&Event::EndCustomBlock),
+            Some(BlockKind::CustomBlock)
+        );
+    }
+
+    #[test]
     fn block_kind_for_start_definition_detail() {
         let event = Event::StartDefinitionDetail { id: None };
         assert_eq!(

@@ -52,6 +52,22 @@
 //! 13. Empty [`Event::StartTextStyle`] spans MUST NOT be emitted: at least one
 //!     [`Event::Text`] event must appear before the matching
 //!     [`Event::EndTextStyle`].
+//! 14. [`Event::StartCustomBlock`] is a block container. Its children MUST be
+//!     well-formed block content on their own (inline content wrapped in a
+//!     paragraph or another inline-accepting block), so that a sink which does
+//!     not know the custom block's `name` can ignore the
+//!     [`Event::StartCustomBlock`] / [`Event::EndCustomBlock`] pair and still
+//!     process the children.
+//!
+//! # Schema Extensions
+//!
+//! The built-in events are the schema every reader and writer shares.
+//! [`Event::StartCustomBlock`] extends it without changing this crate: a
+//! reader emits a block under a `name` of its choosing with free-form
+//! [`crate::Attributes`], and a writer that has been told about that `name`
+//! maps it to a node of its target schema. Every other sink sees a transparent
+//! wrapper (Rule 14), so an extension degrades to its plain content instead of
+//! disappearing.
 
 /// The kind of text formatting carried by a [`Event::StartTextStyle`] event.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,6 +124,9 @@ pub enum Event {
 
     /// End a table caption.
     EndCaption,
+
+    /// End a custom (schema-extension) block.
+    EndCustomBlock,
 
     /// End a definition detail.
     EndDefinitionDetail,
@@ -212,6 +231,23 @@ pub enum Event {
     StartCaption {
         /// Optional block identifier.
         id: Option<String>,
+    },
+
+    /// Begin a custom (schema-extension) block.
+    ///
+    /// A block the built-in schema has no event for, identified by `name`.
+    /// Children are ordinary block content (Rule 14 in module docs): sinks
+    /// that do not recognize `name` ignore this event and its matching
+    /// [`Event::EndCustomBlock`] and keep processing the children. See
+    /// "Schema Extensions" in the module docs.
+    StartCustomBlock {
+        /// Free-form attributes of the block, keyed by attribute name.
+        attributes: crate::Attributes,
+        /// Optional block identifier.
+        id: Option<String>,
+        /// Name identifying the kind of custom block (e.g. `"alert"`).
+        /// Readers and writers agree on names out-of-band.
+        name: String,
     },
 
     /// Begin a definition detail (description).

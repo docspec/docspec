@@ -262,6 +262,22 @@ mod tests {
     }
 
     #[test]
+    fn start_custom_block() {
+        let mut attributes = docspec_core::Attributes::new();
+        attributes.insert(
+            "type".to_string(),
+            docspec_core::AttributeValue::String("warning".to_string()),
+        );
+        let event = Event::StartCustomBlock {
+            attributes,
+            id: None,
+            name: "alert".to_string(),
+        };
+        let cloned = event.clone();
+        assert_eq!(event, cloned);
+    }
+
+    #[test]
     fn start_definition_detail() {
         let event = Event::StartDefinitionDetail { id: None };
         let cloned = event.clone();

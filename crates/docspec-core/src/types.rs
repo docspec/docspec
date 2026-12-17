@@ -1,5 +1,25 @@
 //! Core types for document events and metadata.
 
+/// A value of one attribute on a custom block.
+///
+/// See [`crate::Event::StartCustomBlock`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AttributeValue {
+    /// A boolean attribute.
+    Boolean(bool),
+    /// A non-negative integer attribute.
+    Integer(u32),
+    /// A string attribute.
+    String(String),
+}
+
+/// Attributes of a custom block, keyed by attribute name.
+///
+/// Ordered by key, so readers produce and writers emit attributes in a
+/// deterministic order. See [`crate::Event::StartCustomBlock`].
+pub type Attributes = alloc::collections::BTreeMap<String, AttributeValue>;
+
 /// Text alignment options for paragraphs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

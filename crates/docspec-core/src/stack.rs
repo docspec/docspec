@@ -60,6 +60,8 @@ pub enum BlockKind {
     Blockquote,
     /// A table caption container.
     Caption,
+    /// A custom (schema-extension) block container.
+    CustomBlock,
     /// A definition detail (description) container.
     DefinitionDetail,
     /// A definition list container.
@@ -334,6 +336,7 @@ impl<S: EventSink> EventSink for StackTrackingSink<S> {
 block_kinds! {
     Blockquote        => (StartBlockQuote,        EndBlockQuote),
     Caption           => (StartCaption,           EndCaption),
+    CustomBlock       => (StartCustomBlock,       EndCustomBlock),
     DefinitionDetail  => (StartDefinitionDetail,  EndDefinitionDetail),
     DefinitionList    => (StartDefinitionList,    EndDefinitionList),
     DefinitionTerm    => (StartDefinitionTerm,    EndDefinitionTerm),

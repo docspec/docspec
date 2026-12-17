@@ -20,6 +20,8 @@ docspec-test-utils = { workspace = true }
 # Used only in the sample.docx end-to-end integration test (sample_docx_lifts_list_from_requirements_cell).
 # A dev-only dep keeps it out of the published crate's runtime dependency graph.
 docspec-docx-reader = { path = "../docspec-docx-reader" }
+# Used only by the custom block example and its end-to-end test.
+docspec-html-reader = { path = "../docspec-html-reader" }
 paste = "1"
 serde_json = "1"
 
