@@ -3,7 +3,7 @@
 // web build. `just wasm-smoke` assembles the package this checks.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -34,6 +34,11 @@ assert.deepEqual(packed.files.map((file) => file.path).sort(), [
   "web/docspec_wasm_bg.wasm.d.ts",
   "web/package.json",
 ]);
+
+// `publishConfig` is npm configuration inside the manifest. The
+// `publish-npm-wasm` job refuses to publish a package with any other value.
+const manifest = JSON.parse(readFileSync(path.join(dist, "package.json"), "utf8"));
+assert.deepEqual(manifest.publishConfig, { access: "public" });
 
 // Each consumer prints the BlockNote JSON it got and the message of the error
 // an unknown input format raises.

@@ -43,9 +43,12 @@ Each binding provides two `just` recipes:
   - `build-<registry>-<target>` checks out the release tag, builds, assembles, and
     smoke-tests the package, and uploads it as an artifact. It has read-only permissions
     and no environment, so no build tool can request the publishing identity.
-  - `publish-<registry>-<target>` runs in the `release` environment and only downloads that
-    artifact and publishes it. It:
+  - `publish-<registry>-<target>` runs in the `release` environment, downloads that
+    artifact, and publishes it. It:
     - authenticates with OIDC Trusted Publishing, never with a stored token;
+    - runs no code and takes no registry client configuration from the artifact: a script
+      it needs comes from its own checkout of the release tag, and the package's lifecycle
+      scripts stay off;
     - fails if the artifact version differs from the tag version;
     - skips, successfully, a version the registry already has, so re-runs are safe;
     - never moves a registry channel (`latest` and `next` on npm) back to an older version.
