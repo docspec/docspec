@@ -268,22 +268,24 @@ Today that is one package: `bindings/wasm` (crate `docspec-wasm`) is published t
 
 ### One-Time npm Setup
 
-npm only lets you configure a Trusted Publisher on a package that already exists, so the first version is published by hand:
+npm only lets you configure a Trusted Publisher on a package that already exists, so the first version is published by hand. npm also expires a new Trusted Publisher configuration that has not completed its first successful publish within 2 days, so create it just before a release, not straight after the hand publish. Both rules are in [npm's trusted publishing docs](https://docs.npmjs.com/trusted-publishers).
 
 1. Make sure the [`docspec` npm organization](https://www.npmjs.com/org/docspec) exists and you are an owner.
 2. On a release tag checkout, run `just wasm-package`. It needs `wasm-pack` and Node 24.
 3. From `bindings/wasm/dist`, run `npm publish`, adding `--tag next` for a release candidate. `publishConfig.access` is already `public`.
-4. On npmjs.com, open `@docspec/wasm` > **Settings** > **Trusted Publisher** and add GitHub Actions with owner `docspec`, repository `docspec`, workflow filename `ci.yml`, and environment `release`.
-5. In the same settings, set **Publishing access** to "Require two-factor authentication and disallow tokens".
+4. Wait until the next release PR is ready to merge. Then, on npmjs.com, open `@docspec/wasm` > **Settings** > **Trusted Publisher** and add GitHub Actions with owner `docspec`, repository `docspec`, workflow filename `ci.yml`, and environment `release`. Under **Allowed actions**, allow `npm publish`: a new configuration allows only `npm stage publish`, and the job publishes directly with `npm publish`. Leave `npm dist-tag` off; the job never runs it.
+5. Merge the release PR within 2 days and check that `publish-npm-wasm` published the new version. That first publish validates the configuration. Re-running `CI` for the hand-published version does not, because the job skips a version that is already on npm.
+6. In the package's **Settings**, set **Publishing access** to "Require two-factor authentication and disallow tokens".
 
-From the next release on, `publish-npm-wasm` publishes automatically.
+After that, `publish-npm-wasm` publishes every release automatically.
 
 ### npm Recovery
 
 - **Job failed or was cancelled before publishing.** Fix the cause and re-run the failed `CI` run. If a newer version reached npm in the meantime, the re-run publishes under `backfill` and leaves `latest` and `next` alone. GitHub keeps only one publish job waiting behind the running one, so a third release queued in quick succession cancels the waiting job; re-run it.
 - **`backfill` points at an old version.** That is expected after a late publish and changes nothing for `npm install @docspec/wasm`. To drop the tag, run `npm dist-tag rm @docspec/wasm backfill`.
 - **A broken version was published.** npm never lets you republish a version. Deprecate it with `npm deprecate @docspec/wasm@X.Y.Z "<reason>"`, then ship a patch release. Within 72 hours you can `npm unpublish` instead, but only if nothing depends on it.
-- **Trusted Publishing OIDC failure.** Check that the npm Trusted Publisher settings name `ci.yml` and `release` exactly, and that the job still has `id-token: write`.
+- **Trusted Publishing OIDC failure.** Check that the npm Trusted Publisher settings name `ci.yml` and `release` exactly, that **Allowed actions** includes `npm publish`, that the configuration has not expired, and that the job still has `id-token: write`.
+- **Trusted Publisher configuration expired.** A configuration that did not publish within 2 days of being created can no longer be used or edited. Delete it, add it again as in step 4 of the setup, and publish with it within 2 days: re-run the failed `CI` run if its version is not on npm yet, otherwise merge the next release PR.
 
 ### Adding a Binding
 
