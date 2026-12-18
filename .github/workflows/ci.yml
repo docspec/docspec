@@ -265,13 +265,57 @@ jobs:
       ref: ${{ needs.release-plz-release.outputs.release_tag }}
       tag_name: ${{ needs.release-plz-release.outputs.release_tag }}
 
-  # Publishes the WASM build to npm as @docspec/wasm. Follows the per-binding
-  # release convention in bindings/README.md. Inline here, not a reusable
-  # workflow, because the npm Trusted Publisher pins this file (`ci.yml`) and
-  # the `release` environment, the same as crates.io.
+  # The WASM build goes to npm as @docspec/wasm in two jobs, following the
+  # per-binding release convention in bindings/README.md. This one builds the
+  # package from the release tag. It has no environment and no `id-token`, so
+  # nothing that runs here (the toolchain actions, wasm-pack and the tools it
+  # downloads, dependency build scripts) can request the OIDC token that npm
+  # and crates.io trust. Only the finished package reaches the publish job.
+  build-npm-wasm:
+    name: Build @docspec/wasm for npm
+    needs: release-plz-release
+    if: needs.release-plz-release.outputs.releases_created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-plz-release.outputs.release_tag }}
+          lfs: true
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: cargo install wasm-pack --version 0.14.0 --locked
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # The same commands as `just wasm-smoke`.
+      - run: wasm-pack build --release --target nodejs --out-dir dist/node bindings/wasm
+      - run: wasm-pack build --release --target web --out-dir dist/web bindings/wasm
+      - run: node bindings/wasm/packaging/assemble.mjs
+      - run: node bindings/wasm/packaging/smoke.mjs
+      - run: node bindings/wasm/packaging/dist-tag.test.mjs
+      # The artifact root is the closest common parent of the two paths,
+      # `bindings/wasm`, so the artifact holds `dist/` and
+      # `packaging/dist-tag.mjs`. The publish step relies on that layout.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm-wasm
+          path: |
+            bindings/wasm/dist
+            bindings/wasm/packaging/dist-tag.mjs
+          if-no-files-found: error
+
+  # Publishes the package that build-npm-wasm assembled. Inline here, not a
+  # reusable workflow, because the npm Trusted Publisher pins this file
+  # (`ci.yml`) and the `release` environment, the same as crates.io. This is
+  # the only npm job that can request the OIDC token, so it runs no repository
+  # checkout and no build: only setup-node, the artifact download and npm.
   publish-npm-wasm:
     name: Publish @docspec/wasm to npm
-    needs: release-plz-release
+    needs: [release-plz-release, build-npm-wasm]
     if: needs.release-plz-release.outputs.releases_created == 'true'
     runs-on: ubuntu-latest
     environment: release
@@ -284,28 +328,17 @@ jobs:
       group: publish-npm-wasm
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.release-plz-release.outputs.release_tag }}
-          lfs: true
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - run: cargo install wasm-pack --version 0.14.0 --locked
       # Node 24 bundles npm 11.5.1 or newer, which Trusted Publishing needs.
       # No registry-url: that would write an .npmrc expecting a token.
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      # The same commands as `just wasm-smoke`.
-      - run: wasm-pack build --release --target nodejs --out-dir dist/node bindings/wasm
-      - run: wasm-pack build --release --target web --out-dir dist/web bindings/wasm
-      - run: node bindings/wasm/packaging/assemble.mjs
-      - run: node bindings/wasm/packaging/smoke.mjs
-      - run: node bindings/wasm/packaging/dist-tag.test.mjs
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-wasm
+          path: npm-wasm
       - name: Publish to npm
-        working-directory: bindings/wasm/dist
+        working-directory: npm-wasm/dist
         env:
           RELEASE_TAG: ${{ needs.release-plz-release.outputs.release_tag }}
         run: |

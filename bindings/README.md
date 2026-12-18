@@ -37,14 +37,18 @@ Each binding provides two `just` recipes:
 
 - **Pull requests**: one CI job per binding builds, assembles, and smoke-tests the package,
   so packaging breaks on the PR that breaks it, not on release day.
-- **Releases**: one job per binding and registry, named `publish-<registry>-<target>`, lives
-  inline in `.github/workflows/ci.yml`. Each one:
-  - needs `release-plz-release` and runs only when it reports `releases_created == 'true'`;
-  - checks out the release tag and runs in the `release` environment;
-  - authenticates with OIDC Trusted Publishing, never with a stored token;
-  - fails if the artifact version differs from the tag version;
-  - skips, successfully, a version the registry already has, so re-runs are safe;
-  - never moves a registry channel (`latest` and `next` on npm) back to an older version.
+- **Releases**: two jobs per binding and registry live inline in
+  `.github/workflows/ci.yml`. Both need `release-plz-release` and run only when it reports
+  `releases_created == 'true'`.
+  - `build-<registry>-<target>` checks out the release tag, builds, assembles, and
+    smoke-tests the package, and uploads it as an artifact. It has read-only permissions
+    and no environment, so no build tool can request the publishing identity.
+  - `publish-<registry>-<target>` runs in the `release` environment and only downloads that
+    artifact and publishes it. It:
+    - authenticates with OIDC Trusted Publishing, never with a stored token;
+    - fails if the artifact version differs from the tag version;
+    - skips, successfully, a version the registry already has, so re-runs are safe;
+    - never moves a registry channel (`latest` and `next` on npm) back to an older version.
 
 ## Versions
 
