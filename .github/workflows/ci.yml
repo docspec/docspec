@@ -353,11 +353,14 @@ jobs:
             echo "@docspec/wasm@${version} already published; skipping"
             exit 0
           fi
-          # dist-tag.mjs picks `next` for a release candidate, so it never
-          # becomes `latest`, and `latest` for a stable release. An explicit
-          # `--tag` moves the tag even to an older version, so a version older
-          # than its channel's current target (a re-run after a newer release)
-          # gets `backfill` and leaves the channel alone.
+          # dist-tag.mjs picks `next` for a release candidate, so this job
+          # never moves `latest` to one, and `latest` for a stable release.
+          # Until the first stable release, `latest` still points at a
+          # candidate: npm gives it to a package's first version, which was
+          # published by hand. An explicit `--tag` moves the tag even to an
+          # older version, so a version older than its channel's current
+          # target (a re-run after a newer release) gets `backfill` and leaves
+          # the channel alone.
           dist_tag=$(npm view @docspec/wasm dist-tags --json | node ../packaging/dist-tag.mjs "${version}")
           echo "publishing @docspec/wasm@${version} with dist-tag ${dist_tag}"
           npm publish --tag "${dist_tag}"

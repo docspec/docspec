@@ -13,7 +13,8 @@ npm install @docspec/wasm
 ```
 
 The version matches the DocSpec release it was built from. Release candidates go under the
-`next` dist-tag: `npm install @docspec/wasm@next`.
+`next` dist-tag: `npm install @docspec/wasm@next`. Until 2.0.0 is released there are only
+release candidates, and the plain command installs the first one published, so use `@next`.
 
 ## Use it
 
