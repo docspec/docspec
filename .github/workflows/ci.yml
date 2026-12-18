@@ -55,7 +55,7 @@ jobs:
           done
 
   wasm:
-    name: WASM build and Node smoke test
+    name: WASM build and npm package smoke test
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -72,9 +72,16 @@ jobs:
       # Compile the non-Send reader regression with the WASM target as well.
       - run: cargo check -p docspec-wasm --target wasm32-unknown-unknown --test wasm
       - run: cargo install wasm-pack --version 0.14.0 --locked
-      # The same two commands as `just wasm-smoke`.
-      - run: wasm-pack build --release --target nodejs --out-dir pkg-node crates/docspec-wasm
-      - run: node scripts/wasm/smoke.cjs
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # The same commands as `just wasm-smoke`.
+      - run: wasm-pack build --release --target nodejs --out-dir dist/node bindings/wasm
+      - run: wasm-pack build --release --target web --out-dir dist/web bindings/wasm
+      - run: node bindings/wasm/packaging/assemble.mjs
+      - run: node bindings/wasm/packaging/smoke.mjs
+      - run: node bindings/wasm/packaging/dist-tag.test.mjs
+      - run: node bindings/wasm/packaging/verify-artifact.test.mjs
 
   clippy:
     runs-on: ubuntu-latest
@@ -258,3 +265,137 @@ jobs:
       sign: true
       ref: ${{ needs.release-plz-release.outputs.release_tag }}
       tag_name: ${{ needs.release-plz-release.outputs.release_tag }}
+
+  # The WASM build goes to npm as @docspec/wasm in two jobs, following the
+  # per-binding release convention in bindings/README.md. This one builds the
+  # package from the release tag. It has no environment and no `id-token`, so
+  # nothing that runs here (the toolchain actions, wasm-pack and the tools it
+  # downloads, dependency build scripts) can request the OIDC token that npm
+  # and crates.io trust. Only the finished package reaches the publish job,
+  # which treats it as data.
+  build-npm-wasm:
+    name: Build @docspec/wasm for npm
+    needs: release-plz-release
+    if: needs.release-plz-release.outputs.releases_created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-plz-release.outputs.release_tag }}
+          lfs: true
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: cargo install wasm-pack --version 0.14.0 --locked
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # The same commands as `just wasm-smoke`.
+      - run: wasm-pack build --release --target nodejs --out-dir dist/node bindings/wasm
+      - run: wasm-pack build --release --target web --out-dir dist/web bindings/wasm
+      - run: node bindings/wasm/packaging/assemble.mjs
+      - run: node bindings/wasm/packaging/smoke.mjs
+      - run: node bindings/wasm/packaging/dist-tag.test.mjs
+      - run: node bindings/wasm/packaging/verify-artifact.test.mjs
+      # Only the package. The artifact root is `bindings/wasm/dist`, so
+      # package.json is at the top of the artifact.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm-wasm
+          path: bindings/wasm/dist
+          if-no-files-found: error
+
+  # Publishes the package that build-npm-wasm assembled. Inline here, not a
+  # reusable workflow, because the npm Trusted Publisher pins this file
+  # (`ci.yml`) and the `release` environment, the same as crates.io. This is
+  # the only npm job that can request the OIDC token, so it runs no build and
+  # nothing the build job produced. The scripts it runs come from its own
+  # checkout of the release tag. The publish step only reads the artifact as
+  # data, and publishes it only if it is exactly the package those scripts
+  # describe.
+  publish-npm-wasm:
+    name: Publish @docspec/wasm to npm
+    needs: [release-plz-release, build-npm-wasm]
+    if: needs.release-plz-release.outputs.releases_created == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write       # OIDC for npm Trusted Publishing and provenance
+    # One publish at a time. The publish step reads the registry's dist-tags
+    # and then publishes, so two overlapping runs could both move a channel.
+    concurrency:
+      group: publish-npm-wasm
+      cancel-in-progress: false
+    steps:
+      # Only the scripts the publish step runs, from the release tag:
+      # verify-artifact.mjs, the npm-package.mjs it imports, and dist-tag.mjs.
+      # No LFS and no build tools.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release-plz-release.outputs.release_tag }}
+          path: source
+          sparse-checkout: |
+            bindings/wasm/packaging/dist-tag.mjs
+            bindings/wasm/packaging/npm-package.mjs
+            bindings/wasm/packaging/verify-artifact.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      # Node 24 bundles npm 11.5.1 or newer, which Trusted Publishing needs.
+      # No registry-url: that would write an .npmrc expecting a token.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      # Into its own directory, so no file in the artifact can replace a
+      # checked-out script.
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-wasm
+          path: package
+      - name: Publish to npm
+        env:
+          RELEASE_TAG: ${{ needs.release-plz-release.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          # The artifact was built without the release identity, so nothing
+          # in it may run or steer npm here:
+          # - verify-artifact.mjs runs before the first npm call. It accepts
+          #   only the package that assemble.mjs builds for this version: the
+          #   same files and nothing else, no symbolic link, and a manifest
+          #   with the same fields and values. So the artifact cannot bring a
+          #   manifest field npm obeys (`tag`, `publishConfig`, `scripts`, a
+          #   different `name`), an `.npmrc`, or a `.git` directory, which npm
+          #   reads to fill in `gitHead`. The script reads the artifact as
+          #   data and runs nothing from it.
+          # - npm runs from the workspace root with the package as a path
+          #   argument. npm reads `.npmrc` from the directory it runs in, and
+          #   `.npmrc` values can expand environment variables.
+          # - `npm publish` gets `--ignore-scripts`, so no lifecycle script
+          #   runs.
+          packaging=source/bindings/wasm/packaging
+          version=$(node "${packaging}/verify-artifact.mjs" package "${RELEASE_TAG#v}")
+          # verify-artifact.mjs prints the version it was given, so this
+          # fails only for a release tag that is not `v<version>`.
+          if [ "v${version}" != "${RELEASE_TAG}" ]; then
+            echo "::error::release tag ${RELEASE_TAG} is not v${version}" >&2
+            exit 1
+          fi
+          published=$(npm view "@docspec/wasm@${version}" version 2>/dev/null || true)
+          if [ "${published}" = "${version}" ]; then
+            echo "@docspec/wasm@${version} already published; skipping"
+            exit 0
+          fi
+          # dist-tag.mjs picks `next` for a release candidate, so this job
+          # never moves `latest` to one, and `latest` for a stable release.
+          # Until the first stable release, `latest` still points at a
+          # candidate: npm gives it to a package's first version, which was
+          # published by hand. An explicit `--tag` moves the tag even to an
+          # older version, so a version older than its channel's current
+          # target (a re-run after a newer release) gets `backfill` and leaves
+          # the channel alone.
+          dist_tag=$(npm view @docspec/wasm dist-tags --json | node "${packaging}/dist-tag.mjs" "${version}")
+          echo "publishing @docspec/wasm@${version} with dist-tag ${dist_tag}"
+          npm publish ./package --ignore-scripts --tag "${dist_tag}"

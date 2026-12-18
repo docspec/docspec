@@ -9,6 +9,7 @@ WORKDIR /build
 
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY bindings ./bindings
 
 RUN cargo build -p docspec-cli --release && \
   mkdir -p /out && \

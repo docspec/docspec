@@ -29,3 +29,7 @@ lcov.info
 
 # Generated OpenAPI document (a CI and release artifact, not committed)
 /openapi.json
+
+# Binding build output (wasm-pack pkg dirs and assembled registry packages)
+/bindings/*/pkg*/
+/bindings/*/dist/

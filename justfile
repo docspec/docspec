@@ -51,16 +51,16 @@ doc:
 # Coverage is informational: new code is held to 98% in review; workspace totals are not gated.
 coverage:
     cargo llvm-cov --workspace --lcov --output-path lcov.info \
-        --ignore-filename-regex "src/bin/|docspec-wasm/src/lib\.rs"
+        --ignore-filename-regex "src/bin/|bindings/[^/]+/src/lib\.rs"
     cargo llvm-cov report \
-        --ignore-filename-regex "src/bin/|docspec-wasm/src/lib\.rs"
+        --ignore-filename-regex "src/bin/|bindings/[^/]+/src/lib\.rs"
 
 # Run coverage and open HTML report
 coverage-html:
     cargo llvm-cov --workspace --html \
-        --ignore-filename-regex "src/bin/|docspec-wasm/src/lib\.rs"
+        --ignore-filename-regex "src/bin/|bindings/[^/]+/src/lib\.rs"
     cargo llvm-cov report \
-        --ignore-filename-regex "src/bin/|docspec-wasm/src/lib\.rs"
+        --ignore-filename-regex "src/bin/|bindings/[^/]+/src/lib\.rs"
 
 # Check spelling with typos
 typos:
@@ -72,16 +72,24 @@ taplo:
 
 # Build the WASM artifact for browser use (debug)
 wasm:
-    wasm-pack build --dev --target web crates/docspec-wasm
+    wasm-pack build --dev --target web bindings/wasm
 
 # Build the WASM artifact for browser use (release)
 wasm-release:
-    wasm-pack build --release --target web crates/docspec-wasm
+    wasm-pack build --release --target web bindings/wasm
 
-# Build the WASM artifact for Node and convert a DOCX inside it
-wasm-smoke:
-    wasm-pack build --release --target nodejs --out-dir pkg-node crates/docspec-wasm
-    node scripts/wasm/smoke.cjs
+# Build the @docspec/wasm npm package (Node and web builds) into bindings/wasm/dist
+wasm-package:
+    rm -rf bindings/wasm/dist
+    wasm-pack build --release --target nodejs --out-dir dist/node bindings/wasm
+    wasm-pack build --release --target web --out-dir dist/web bindings/wasm
+    node bindings/wasm/packaging/assemble.mjs
+
+# Verify and install the @docspec/wasm package, convert a DOCX through every entry point, test the publish job's scripts
+wasm-smoke: wasm-package
+    node bindings/wasm/packaging/smoke.mjs
+    node bindings/wasm/packaging/dist-tag.test.mjs
+    node bindings/wasm/packaging/verify-artifact.test.mjs
 
 # Clean build artifacts
 clean:
