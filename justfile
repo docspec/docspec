@@ -85,9 +85,10 @@ wasm-package:
     wasm-pack build --release --target web --out-dir dist/web bindings/wasm
     node bindings/wasm/packaging/assemble.mjs
 
-# Install the @docspec/wasm package and convert a DOCX through every entry point
+# Install the @docspec/wasm package, convert a DOCX through every entry point, test the dist-tag script
 wasm-smoke: wasm-package
     node bindings/wasm/packaging/smoke.mjs
+    node bindings/wasm/packaging/dist-tag.test.mjs
 
 # Clean build artifacts
 clean:

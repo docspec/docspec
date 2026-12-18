@@ -80,6 +80,7 @@ jobs:
       - run: wasm-pack build --release --target web --out-dir dist/web bindings/wasm
       - run: node bindings/wasm/packaging/assemble.mjs
       - run: node bindings/wasm/packaging/smoke.mjs
+      - run: node bindings/wasm/packaging/dist-tag.test.mjs
 
   clippy:
     runs-on: ubuntu-latest
@@ -277,6 +278,11 @@ jobs:
     permissions:
       contents: read
       id-token: write       # OIDC for npm Trusted Publishing and provenance
+    # One publish at a time. The publish step reads the registry's dist-tags
+    # and then publishes, so two overlapping runs could both move a channel.
+    concurrency:
+      group: publish-npm-wasm
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
         with:
@@ -297,6 +303,7 @@ jobs:
       - run: wasm-pack build --release --target web --out-dir dist/web bindings/wasm
       - run: node bindings/wasm/packaging/assemble.mjs
       - run: node bindings/wasm/packaging/smoke.mjs
+      - run: node bindings/wasm/packaging/dist-tag.test.mjs
       - name: Publish to npm
         working-directory: bindings/wasm/dist
         env:
@@ -313,9 +320,11 @@ jobs:
             echo "@docspec/wasm@${version} already published; skipping"
             exit 0
           fi
-          # A release candidate goes to `next` so it never becomes `latest`.
-          dist_tag=latest
-          if [[ "${version}" == *-* ]]; then
-            dist_tag=next
-          fi
+          # dist-tag.mjs picks `next` for a release candidate, so it never
+          # becomes `latest`, and `latest` for a stable release. An explicit
+          # `--tag` moves the tag even to an older version, so a version older
+          # than its channel's current target (a re-run after a newer release)
+          # gets `backfill` and leaves the channel alone.
+          dist_tag=$(npm view @docspec/wasm dist-tags --json | node ../packaging/dist-tag.mjs "${version}")
+          echo "publishing @docspec/wasm@${version} with dist-tag ${dist_tag}"
           npm publish --tag "${dist_tag}"

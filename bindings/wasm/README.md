@@ -79,7 +79,8 @@ just wasm-package  # Node and web builds, assembled into bindings/wasm/dist
 just wasm-smoke    # install that package and convert a DOCX through every entry point
 ```
 
-`packaging/` holds the assemble script and the smoke test. See
+`packaging/` holds the assemble script, the smoke test, and the script that picks the npm
+dist-tag for a release. See
 [bindings/README.md](https://github.com/docspec/docspec/blob/main/bindings/README.md) for
 how bindings are laid out and released.
 

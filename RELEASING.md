@@ -263,6 +263,7 @@ Today that is one package: `bindings/wasm` (crate `docspec-wasm`) is published t
 
 - **Version.** The npm version is always the ecosystem version. The job fails if the package version differs from the release tag.
 - **Release candidates.** A version with a pre-release part (`2.0.0-rc.1`) is published under the `next` dist-tag, so `npm install @docspec/wasm` keeps resolving to the latest stable release. A plain `X.Y.Z` is published as `latest`.
+- **Late publishes.** `latest` and `next` only move forward. A version that is not newer than its channel's current target, such as a failed job re-run after a newer release shipped, is published under the `backfill` dist-tag instead (`bindings/wasm/packaging/dist-tag.mjs` decides). It is still installable by exact version. Publish jobs run one at a time, so two releases cannot race for a channel.
 - **Re-runs.** If the version is already on npm, the job logs "already published" and succeeds, so re-running a failed `CI` run is safe.
 
 ### One-Time npm Setup
@@ -279,7 +280,8 @@ From the next release on, `publish-npm-wasm` publishes automatically.
 
 ### npm Recovery
 
-- **Job failed before publishing.** Fix the cause and re-run the failed `CI` run.
+- **Job failed or was cancelled before publishing.** Fix the cause and re-run the failed `CI` run. If a newer version reached npm in the meantime, the re-run publishes under `backfill` and leaves `latest` and `next` alone. GitHub keeps only one publish job waiting behind the running one, so a third release queued in quick succession cancels the waiting job; re-run it.
+- **`backfill` points at an old version.** That is expected after a late publish and changes nothing for `npm install @docspec/wasm`. To drop the tag, run `npm dist-tag rm @docspec/wasm backfill`.
 - **A broken version was published.** npm never lets you republish a version. Deprecate it with `npm deprecate @docspec/wasm@X.Y.Z "<reason>"`, then ship a patch release. Within 72 hours you can `npm unpublish` instead, but only if nothing depends on it.
 - **Trusted Publishing OIDC failure.** Check that the npm Trusted Publisher settings name `ci.yml` and `release` exactly, and that the job still has `id-token: write`.
 

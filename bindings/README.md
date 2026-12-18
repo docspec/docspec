@@ -43,7 +43,8 @@ Each binding provides two `just` recipes:
   - checks out the release tag and runs in the `release` environment;
   - authenticates with OIDC Trusted Publishing, never with a stored token;
   - fails if the artifact version differs from the tag version;
-  - skips, successfully, a version the registry already has, so re-runs are safe.
+  - skips, successfully, a version the registry already has, so re-runs are safe;
+  - never moves a registry channel (`latest` and `next` on npm) back to an older version.
 
 ## Versions
 
