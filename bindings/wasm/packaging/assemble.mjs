@@ -1,9 +1,11 @@
 // Turns the two wasm-pack builds in bindings/wasm/dist/{node,web} into the
 // publishable @docspec/wasm npm package rooted at bindings/wasm/dist.
 // `just wasm-package` runs the wasm-pack builds and then this script.
-import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { crateVersion } from "./crate-version.mjs";
+import { packageManifest } from "./npm-package.mjs";
 
 const binding = path.join(import.meta.dirname, "..");
 const root = path.join(binding, "..", "..");
@@ -19,20 +21,6 @@ function fail(message) {
 
 function writeJson(file, value) {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
-}
-
-function crateVersion() {
-  const metadata = JSON.parse(
-    execFileSync("cargo", ["metadata", "--no-deps", "--format-version", "1"], {
-      cwd: root,
-      encoding: "utf8",
-    }),
-  );
-  const crate = metadata.packages.find((pkg) => pkg.name === "docspec-wasm");
-  if (crate === undefined) {
-    fail("cargo metadata has no docspec-wasm package");
-  }
-  return crate.version;
 }
 
 const version = crateVersion();
@@ -85,37 +73,6 @@ export function initSync(module?: unknown): void;
 copyFileSync(path.join(binding, "README.md"), path.join(dist, "README.md"));
 copyFileSync(path.join(root, "LICENSE"), path.join(dist, "LICENSE"));
 
-writeJson(path.join(dist, "package.json"), {
-  name: "@docspec/wasm",
-  version,
-  description: "WebAssembly build of DocSpec, the streaming document conversion library.",
-  license: "MIT",
-  repository: {
-    type: "git",
-    url: "git+https://github.com/docspec/docspec.git",
-    directory: "bindings/wasm",
-  },
-  homepage: "https://github.com/docspec/docspec/tree/main/bindings/wasm#readme",
-  bugs: "https://github.com/docspec/docspec/issues",
-  keywords: ["document", "conversion", "docx", "odt", "markdown", "html", "blocknote", "wasm"],
-  type: "module",
-  sideEffects: false,
-  files: ["node/", "web/", "README.md", "LICENSE"],
-  main: "./node/docspec_wasm.js",
-  module: "./web/docspec_wasm.js",
-  types: "./web/docspec_wasm.d.ts",
-  exports: {
-    ".": {
-      node: {
-        import: { types: "./node/index.d.mts", default: "./node/index.mjs" },
-        require: { types: "./node/docspec_wasm.d.ts", default: "./node/docspec_wasm.js" },
-      },
-      default: { types: "./web/docspec_wasm.d.ts", default: "./web/docspec_wasm.js" },
-    },
-    "./docspec_wasm_bg.wasm": "./web/docspec_wasm_bg.wasm",
-    "./package.json": "./package.json",
-  },
-  publishConfig: { access: "public" },
-});
+writeJson(path.join(dist, "package.json"), packageManifest(version));
 
 console.log(`assembled @docspec/wasm ${version} in ${path.relative(root, dist)}`);

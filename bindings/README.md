@@ -49,6 +49,9 @@ Each binding provides two `just` recipes:
     - runs no code and takes no registry client configuration from the artifact: a script
       it needs comes from its own checkout of the release tag, and the package's lifecycle
       scripts stay off;
+    - publishes the artifact only if it is exactly the package that the release tag's
+      packaging scripts describe: the expected files and manifest and nothing else, checked
+      before the first registry client call (`packaging/verify-artifact.mjs` for npm);
     - fails if the artifact version differs from the tag version;
     - skips, successfully, a version the registry already has, so re-runs are safe;
     - never moves a registry channel (`latest` and `next` on npm) back to an older version.

@@ -1,11 +1,15 @@
-// Installs the assembled @docspec/wasm package the way a user would and runs a
-// real conversion through every entry point: Node CommonJS, Node ESM, and the
-// web build. `just wasm-smoke` assembles the package this checks.
+// Checks the assembled @docspec/wasm package the way the `publish-npm-wasm`
+// job does, then installs it the way a user would and runs a real conversion
+// through every entry point: Node CommonJS, Node ESM, and the web build.
+// `just wasm-smoke` assembles the package this checks.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+
+import { crateVersion } from "./crate-version.mjs";
+import { PACKAGE_FILES } from "./npm-package.mjs";
 
 const binding = path.join(import.meta.dirname, "..");
 const root = path.join(binding, "..", "..");
@@ -14,31 +18,22 @@ const fixture = path.join(root, "tests/fixtures/docx/pandoc/inline_code.docx");
 
 const npm = (args, cwd) => execFileSync("npm", args, { cwd, encoding: "utf8" });
 
+// The `publish-npm-wasm` job publishes only a package that verify-artifact.mjs
+// accepts for the release version. Running the same check here makes a change
+// to assemble.mjs that it rejects fail on the pull request.
+const version = crateVersion();
+const verified = spawnSync(process.execPath, [path.join(import.meta.dirname, "verify-artifact.mjs"), dist, version], {
+  encoding: "utf8",
+});
+assert.deepEqual(
+  { status: verified.status, stdout: verified.stdout, stderr: verified.stderr },
+  { status: 0, stdout: `${version}\n`, stderr: "" },
+);
+
 // The published file set, exactly.
 const [packed] = JSON.parse(npm(["pack", "--dry-run", "--json", "--ignore-scripts"], dist));
 assert.equal(packed.name, "@docspec/wasm");
-assert.deepEqual(packed.files.map((file) => file.path).sort(), [
-  "LICENSE",
-  "README.md",
-  "node/docspec_wasm.d.ts",
-  "node/docspec_wasm.js",
-  "node/docspec_wasm_bg.wasm",
-  "node/docspec_wasm_bg.wasm.d.ts",
-  "node/index.d.mts",
-  "node/index.mjs",
-  "node/package.json",
-  "package.json",
-  "web/docspec_wasm.d.ts",
-  "web/docspec_wasm.js",
-  "web/docspec_wasm_bg.wasm",
-  "web/docspec_wasm_bg.wasm.d.ts",
-  "web/package.json",
-]);
-
-// `publishConfig` is npm configuration inside the manifest. The
-// `publish-npm-wasm` job refuses to publish a package with any other value.
-const manifest = JSON.parse(readFileSync(path.join(dist, "package.json"), "utf8"));
-assert.deepEqual(manifest.publishConfig, { access: "public" });
+assert.deepEqual(packed.files.map((file) => file.path).sort(), PACKAGE_FILES);
 
 // Each consumer prints the BlockNote JSON it got and the message of the error
 // an unknown input format raises.
