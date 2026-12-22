@@ -125,6 +125,8 @@ Common adapter patterns include:
 - **Counting adapters** track statistics without modifying the event stream. Count words, paragraphs, images, tables.
 - **Validating adapters** check invariants and fail fast if violated. Ensure every `StartParagraph` has a corresponding `EndParagraph`. Verify heading levels are within valid ranges.
 
+The event set itself is fixed today. [Schema Extensions](docs/schema-extensions.md) proposes a way for applications to add their own block types, as BlockNote, TipTap and ProseMirror schemas allow.
+
 The trait interfaces are intentionally minimal. A source has one main method: return the next event when requested. A sink has two methods: receive an event, and finish. This minimal surface area makes implementations straightforward.
 
 Testing is simplified by the clear interfaces. To test a source, connect it to a test sink that collects events. To test a sink, create a test source that emits known events.
