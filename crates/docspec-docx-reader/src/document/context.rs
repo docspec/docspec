@@ -89,6 +89,17 @@ impl PackageContext {
         self.numbering.resolve(num_id, ilvl)
     }
 
+    /// Returns whether the numbering part defines list `num_id`.
+    pub(crate) fn defines_list(&self, num_id: u32) -> bool {
+        self.numbering.defines(num_id)
+    }
+
+    /// Returns whether a paragraph at `used_ilvl` of list `num_id` restarts the
+    /// numbering of level `ilvl` of the same list.
+    pub(crate) fn numbering_restarts_after(&self, num_id: u32, ilvl: u32, used_ilvl: u32) -> bool {
+        self.numbering.restarts_after(num_id, ilvl, used_ilvl)
+    }
+
     /// Returns the target URL for a hyperlink relationship id, if present.
     pub(crate) fn hyperlink_target(&self, rid: &str) -> Option<String> {
         self.hyperlink_map.get(rid).cloned()
