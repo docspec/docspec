@@ -10,6 +10,7 @@ use quick_xml::events::BytesStart;
 use crate::properties;
 
 mod context;
+mod counters;
 mod emit;
 mod input;
 mod media;
@@ -18,6 +19,7 @@ mod text;
 
 pub use context::DocxData;
 use context::PackageContext;
+use counters::ListCounters;
 use docspec_xml::{parse_error, resolve_reference};
 use emit::EmitState;
 use input::XmlCursor;
@@ -149,6 +151,8 @@ pub struct DocumentReader {
     phase: Phase,
     /// Pending output events and the state that governs them.
     emit: EmitState,
+    /// Numbers of the lists used so far.
+    list_counters: ListCounters,
     /// Deferred parser error returned after already-queued events are drained.
     pending_error: Option<Error>,
     /// Whether a `<w:body>` start tag has been seen without its closing tag.
@@ -187,6 +191,7 @@ impl DocumentReader {
         Self {
             phase: Phase::NotStarted,
             emit: EmitState::default(),
+            list_counters: ListCounters::default(),
             pending_error: None,
             body_open: false,
             package: PackageContext::new(data, archive, content_types),
@@ -360,10 +365,33 @@ impl DocumentReader {
         }
     }
 
+    /// Counts the paragraph if it belongs to a list, and returns its numId, its
+    /// level and its number.
+    ///
+    /// Word counts every paragraph of a list, also one that is not emitted as a
+    /// list item: a heading, a quote, or a paragraph at a level without a number.
+    fn count_list_paragraph(
+        &mut self,
+        props: &ResolvedParagraphProperties,
+    ) -> Option<(u32, u32, u64)> {
+        let (num_id, raw_ilvl) = props.list_info?;
+        let package = &self.package;
+        if !package.defines_list(num_id) {
+            return None;
+        }
+        let ilvl = core::cmp::min(raw_ilvl, MAX_LIST_LEVEL);
+        let number = self.list_counters.count(num_id, ilvl, |level| {
+            package.numbering_restarts_after(num_id, level, ilvl)
+        });
+        Some((num_id, ilvl, number))
+    }
+
     fn resolve_paragraph_block_kind(
         &mut self,
         props: &ResolvedParagraphProperties,
     ) -> (ParagraphBlockKind, bool) {
+        let list_paragraph = self.count_list_paragraph(props);
+
         if self.emit.has_pending_preformatted_close() {
             if matches!(
                 props.classification.as_ref(),
@@ -376,12 +404,11 @@ impl DocumentReader {
             self.emit.flush_pending_preformatted_close();
         }
 
-        let list_classification = props.list_info.and_then(|(num_id, raw_ilvl)| {
-            let ilvl = core::cmp::min(raw_ilvl, MAX_LIST_LEVEL);
+        let list_classification = list_paragraph.and_then(|(num_id, ilvl, number)| {
             let result = self.package.resolve_numbering(num_id, ilvl);
             result
                 .is_list
-                .then_some((num_id, ilvl, result.is_ordered, result.style_type))
+                .then_some((num_id, ilvl, number, result.is_ordered, result.style_type))
         });
 
         let block_kind = match props.classification.as_ref() {
@@ -399,9 +426,16 @@ impl DocumentReader {
             }
             _ => match list_classification {
                 None => ParagraphBlockKind::Paragraph,
-                Some((num_id, ilvl, is_ordered, style_type)) => {
-                    let sequential = self.emit.reconcile_list_stack(num_id, ilvl, is_ordered);
-                    let start = self.emit.compute_start(num_id, ilvl, sequential);
+                Some((num_id, ilvl, number, is_ordered, style_type)) => {
+                    let list_counters = &self.list_counters;
+                    let sequential =
+                        self.emit
+                            .reconcile_list_stack(num_id, ilvl, is_ordered, |level| {
+                                list_counters.number(num_id, level)
+                            });
+                    // Items that directly follow an item of the same level carry
+                    // no number; the first item and a resumed list do.
+                    let start = (number == 1 || !sequential).then_some(number);
                     if is_ordered {
                         ParagraphBlockKind::OrderedListItem {
                             num_id,
@@ -4719,6 +4753,642 @@ mod tests {
                 docspec_core::Event::EndParagraph,
                 docspec_core::Event::EndDocument,
             ]
+        );
+    }
+
+    /// Nine decimal levels under `numId` 1, with `level_extra` giving the
+    /// `(ilvl, xml)` to add to single levels.
+    fn nine_level_numbering(level_extra: &[(u32, &str)]) -> crate::numbering::MinimalNumbering {
+        let levels: Vec<String> = (0..=MAX_LIST_LEVEL)
+            .map(|ilvl| {
+                let extra: String = level_extra
+                    .iter()
+                    .filter(|(level, _)| *level == ilvl)
+                    .map(|(_, xml)| *xml)
+                    .collect();
+                format!(r#"<w:lvl w:ilvl="{ilvl}"><w:numFmt w:val="decimal"/>{extra}</w:lvl>"#)
+            })
+            .collect();
+        let levels = levels.concat();
+        let xml = numbering_xml(&format!(
+            r#"<w:abstractNum w:abstractNumId="1">{levels}</w:abstractNum>
+<w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>"#
+        ));
+        crate::numbering::parse_numbering(Cursor::new(xml.into_bytes()))
+            .expect("valid numbering XML")
+    }
+
+    /// A list paragraph of `numId` 1 that also has a paragraph style.
+    fn styled_list_paragraph(style: &str, ilvl: u32, text: &str) -> String {
+        format!(
+            r#"<w:p><w:pPr><w:pStyle w:val="{style}"/><w:numPr><w:ilvl w:val="{ilvl}"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>"#
+        )
+    }
+
+    fn start_item(num_id: u32, level: u32, start: Option<u64>) -> Event {
+        Event::StartOrderedListItem {
+            id: Some(num_id.to_string()),
+            level,
+            start,
+            style_type: ListStyleType::Decimal,
+        }
+    }
+
+    /// The events of a paragraph with one text run.
+    fn paragraph_events(text: &str) -> Vec<Event> {
+        vec![
+            Event::StartParagraph {
+                alignment: None,
+                id: None,
+            },
+            Event::Text {
+                content: text.to_string(),
+            },
+            Event::EndParagraph,
+        ]
+    }
+
+    /// The events of an ordered list item up to, but not including, its end.
+    fn open_item(num_id: u32, level: u32, start: Option<u64>, text: &str) -> Vec<Event> {
+        let mut events = vec![start_item(num_id, level, start)];
+        events.extend(paragraph_events(text));
+        events
+    }
+
+    /// The ends of `count` ordered list items.
+    fn close_items(count: usize) -> Vec<Event> {
+        vec![Event::EndOrderedListItem; count]
+    }
+
+    /// Wraps `parts` in the document start and end events.
+    fn document_events(parts: Vec<Vec<Event>>) -> Vec<Event> {
+        let mut events = vec![Event::StartDocument {
+            id: None,
+            language: None,
+            metadata: None,
+        }];
+        events.extend(parts.into_iter().flatten());
+        events.push(Event::EndDocument);
+        events
+    }
+
+    fn read_list_document(
+        paragraphs: &[String],
+        numbering: crate::numbering::MinimalNumbering,
+    ) -> Vec<Event> {
+        let doc = document_with_body(&paragraphs.concat());
+        collect_events(&mut make_reader_with_numbering(&doc, numbering))
+    }
+
+    /// Two parents with two children each, which is the shape most restart
+    /// cases need. `second` is the `start` of the first child of the second parent.
+    fn two_parents_with_children(second: Option<u64>) -> Vec<Event> {
+        document_events(vec![
+            open_item(1, 0, Some(1), "one"),
+            open_item(1, 1, Some(1), "one-a"),
+            close_items(1),
+            open_item(1, 1, None, "one-b"),
+            close_items(2),
+            open_item(1, 0, None, "two"),
+            open_item(1, 1, second, "two-a"),
+            close_items(1),
+            open_item(1, 1, None, "two-b"),
+            close_items(2),
+        ])
+    }
+
+    fn two_parents_with_children_body() -> [String; 6] {
+        [
+            list_paragraph(1, 0, "one"),
+            list_paragraph(1, 1, "one-a"),
+            list_paragraph(1, 1, "one-b"),
+            list_paragraph(1, 0, "two"),
+            list_paragraph(1, 1, "two-a"),
+            list_paragraph(1, 1, "two-b"),
+        ]
+    }
+
+    #[test]
+    fn nested_list_restarts_under_each_parent() {
+        assert_eq!(
+            read_list_document(&two_parents_with_children_body(), nine_level_numbering(&[])),
+            two_parents_with_children(Some(1))
+        );
+    }
+
+    #[test]
+    fn third_level_restarts_when_second_level_advances() {
+        assert_eq!(
+            read_list_document(
+                &[
+                    list_paragraph(1, 0, "a"),
+                    list_paragraph(1, 1, "b"),
+                    list_paragraph(1, 2, "c"),
+                    list_paragraph(1, 1, "d"),
+                    list_paragraph(1, 2, "e"),
+                ],
+                nine_level_numbering(&[])
+            ),
+            document_events(vec![
+                open_item(1, 0, Some(1), "a"),
+                open_item(1, 1, Some(1), "b"),
+                open_item(1, 2, Some(1), "c"),
+                close_items(2),
+                open_item(1, 1, None, "d"),
+                open_item(1, 2, Some(1), "e"),
+                close_items(3),
+            ])
+        );
+    }
+
+    #[test]
+    fn deepest_level_restarts_after_top_level() {
+        // `ilvl` 12 is clamped to the last level, 8, before it is counted.
+        let deepest = |second_parent: Option<u64>, text: &str, ilvl_start: Option<u64>| {
+            let mut events = open_item(1, 0, second_parent, text);
+            events.extend((1..8).map(|level| start_item(1, level, None)));
+            events.extend(open_item(1, 8, ilvl_start, "deep"));
+            events.extend(close_items(9));
+            events
+        };
+        assert_eq!(
+            read_list_document(
+                &[
+                    list_paragraph(1, 0, "one"),
+                    list_paragraph(1, 8, "deep"),
+                    list_paragraph(1, 0, "two"),
+                    list_paragraph(1, 12, "deep"),
+                ],
+                nine_level_numbering(&[])
+            ),
+            document_events(vec![
+                deepest(Some(1), "one", Some(1)),
+                deepest(None, "two", Some(1)),
+            ])
+        );
+    }
+
+    #[test]
+    fn nested_list_continues_after_plain_paragraph_without_new_parent() {
+        // The wrapper item the reader adds for the missing level 0 is not in
+        // the document, so it does not count as a use of level 0.
+        assert_eq!(
+            read_list_document(
+                &[
+                    list_paragraph(1, 0, "one"),
+                    list_paragraph(1, 1, "one-a"),
+                    plain_paragraph("break"),
+                    list_paragraph(1, 1, "one-b"),
+                ],
+                nine_level_numbering(&[])
+            ),
+            document_events(vec![
+                open_item(1, 0, Some(1), "one"),
+                open_item(1, 1, Some(1), "one-a"),
+                close_items(2),
+                paragraph_events("break"),
+                vec![start_item(1, 0, None)],
+                open_item(1, 1, Some(2), "one-b"),
+                close_items(2),
+            ])
+        );
+    }
+
+    #[test]
+    fn nested_list_restarts_when_parent_follows_plain_paragraph() {
+        assert_eq!(
+            read_list_document(
+                &[
+                    list_paragraph(1, 0, "one"),
+                    list_paragraph(1, 1, "one-a"),
+                    plain_paragraph("break"),
+                    list_paragraph(1, 0, "two"),
+                    list_paragraph(1, 1, "two-a"),
+                ],
+                nine_level_numbering(&[])
+            ),
+            document_events(vec![
+                open_item(1, 0, Some(1), "one"),
+                open_item(1, 1, Some(1), "one-a"),
+                close_items(2),
+                paragraph_events("break"),
+                open_item(1, 0, Some(2), "two"),
+                open_item(1, 1, Some(1), "two-a"),
+                close_items(2),
+            ])
+        );
+    }
+
+    #[test]
+    fn nested_list_does_not_restart_after_item_of_other_list() {
+        assert_eq!(
+            read_list_document(
+                &[
+                    list_paragraph(1, 0, "one"),
+                    list_paragraph(1, 1, "one-a"),
+                    list_paragraph(2, 0, "other"),
+                    list_paragraph(1, 1, "one-b"),
+                ],
+                two_decimal_numbering()
+            ),
+            document_events(vec![
+                open_item(1, 0, Some(1), "one"),
+                open_item(1, 1, Some(1), "one-a"),
+                close_items(2),
+                open_item(2, 0, Some(1), "other"),
+                open_item(1, 1, Some(2), "one-b"),
+                close_items(2),
+            ])
+        );
+    }
+
+    #[test]
+    fn lvl_restart_zero_never_restarts_level() {
+        assert_eq!(
+            read_list_document(
+                &two_parents_with_children_body(),
+                nine_level_numbering(&[(1, r#"<w:lvlRestart w:val="0"/>"#)])
+            ),
+            two_parents_with_children(Some(3))
+        );
+    }
+
+    #[test]
+    fn lvl_restart_that_does_not_name_a_shallower_level_is_ignored() {
+        for value in ["2", "9", "-1", "4294967296", "x", ""] {
+            assert_eq!(
+                read_list_document(
+                    &two_parents_with_children_body(),
+                    nine_level_numbering(&[(1, &format!(r#"<w:lvlRestart w:val="{value}"/>"#))])
+                ),
+                two_parents_with_children(Some(1)),
+                "w:val={value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn lvl_restart_one_restarts_third_level_after_first_level_only() {
+        assert_eq!(
+            read_list_document(
+                &[
+                    list_paragraph(1, 0, "a"),
+                    list_paragraph(1, 1, "b"),
+                    list_paragraph(1, 2, "c"),
+                    list_paragraph(1, 1, "d"),
+                    list_paragraph(1, 2, "e"),
+                    list_paragraph(1, 0, "f"),
+                    list_paragraph(1, 1, "g"),
+                    list_paragraph(1, 2, "h"),
+                ],
+                nine_level_numbering(&[(2, r#"<w:lvlRestart w:val="1"/>"#)])
+            ),
+            document_events(vec![
+                open_item(1, 0, Some(1), "a"),
+                open_item(1, 1, Some(1), "b"),
+                open_item(1, 2, Some(1), "c"),
+                close_items(2),
+                open_item(1, 1, None, "d"),
+                open_item(1, 2, Some(2), "e"),
+                close_items(3),
+                open_item(1, 0, None, "f"),
+                open_item(1, 1, Some(1), "g"),
+                open_item(1, 2, Some(1), "h"),
+                close_items(3),
+            ])
+        );
+    }
+
+    #[test]
+    fn lvl_restart_also_restarts_after_levels_above_the_named_one() {
+        // Level 3 names level 1 (`w:val` counts from one). Word also restarts
+        // it after level 0, even when level 1 itself is not used in between.
+        assert_eq!(
+            read_list_document(
+                &[
+                    list_paragraph(1, 3, "a"),
+                    list_paragraph(1, 0, "b"),
+                    list_paragraph(1, 3, "c"),
+                ],
+                nine_level_numbering(&[(3, r#"<w:lvlRestart w:val="2"/>"#)])
+            ),
+            document_events(vec![
+                (0..3).map(|level| start_item(1, level, None)).collect(),
+                open_item(1, 3, Some(1), "a"),
+                close_items(4),
+                open_item(1, 0, None, "b"),
+                (1..3).map(|level| start_item(1, level, None)).collect(),
+                open_item(1, 3, Some(1), "c"),
+                close_items(4),
+            ])
+        );
+    }
+
+    #[test]
+    fn numbered_paragraph_with_block_style_restarts_deeper_levels() {
+        let styles = r#"
+<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style>
+<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/></w:style>
+<w:style w:type="paragraph" w:styleId="SourceCode"><w:name w:val="Source Code"/></w:style>"#;
+        let title = || Event::Text {
+            content: "title".to_string(),
+        };
+        let cases = [
+            (
+                "Heading1",
+                vec![
+                    Event::StartHeading { level: 1, id: None },
+                    title(),
+                    Event::EndHeading,
+                ],
+            ),
+            (
+                "Quote",
+                vec![
+                    Event::StartBlockQuote { id: None },
+                    title(),
+                    Event::EndBlockQuote,
+                ],
+            ),
+            (
+                "SourceCode",
+                vec![
+                    Event::StartPreformatted {
+                        id: None,
+                        syntax: None,
+                    },
+                    title(),
+                    Event::EndPreformatted,
+                ],
+            ),
+        ];
+        for (style, block) in cases {
+            let doc = document_with_body(
+                &[
+                    list_paragraph(1, 1, "a"),
+                    styled_list_paragraph(style, 0, "title"),
+                    list_paragraph(1, 1, "b"),
+                ]
+                .concat(),
+            );
+            let mut reader =
+                make_reader_with_styles_and_numbering(&doc, styles, nine_level_numbering(&[]));
+            // The styled paragraph is number 2 of level 0: "a" skipped number 1.
+            let section = |skipped: Option<u64>, text: &str| {
+                let mut events = vec![start_item(1, 0, skipped)];
+                events.extend(open_item(1, 1, Some(1), text));
+                events.extend(close_items(2));
+                events
+            };
+            assert_eq!(
+                collect_events(&mut reader),
+                document_events(vec![section(None, "a"), block, section(Some(2), "b")]),
+                "{style}"
+            );
+        }
+    }
+
+    #[test]
+    fn numbered_code_line_that_continues_a_code_block_restarts_deeper_levels() {
+        let styles = r#"<w:style w:type="paragraph" w:styleId="SourceCode"><w:name w:val="Source Code"/></w:style>"#;
+        let doc = document_with_body(
+            &[
+                list_paragraph(1, 1, "a"),
+                r#"<w:p><w:pPr><w:pStyle w:val="SourceCode"/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>"#
+                    .to_string(),
+                styled_list_paragraph("SourceCode", 0, "y"),
+                list_paragraph(1, 1, "b"),
+            ]
+            .concat(),
+        );
+        let mut reader =
+            make_reader_with_styles_and_numbering(&doc, styles, nine_level_numbering(&[]));
+        assert_eq!(
+            collect_events(&mut reader),
+            document_events(vec![
+                vec![start_item(1, 0, None)],
+                open_item(1, 1, Some(1), "a"),
+                close_items(2),
+                vec![
+                    Event::StartPreformatted {
+                        id: None,
+                        syntax: None,
+                    },
+                    Event::Text {
+                        content: "x".to_string(),
+                    },
+                    Event::LineBreak,
+                    Event::Text {
+                        content: "y".to_string(),
+                    },
+                    Event::EndPreformatted,
+                ],
+                vec![start_item(1, 0, Some(2))],
+                open_item(1, 1, Some(1), "b"),
+                close_items(2),
+            ])
+        );
+    }
+
+    #[test]
+    fn paragraph_at_level_without_number_format_restarts_deeper_levels() {
+        let section = |parent: &str, skipped: Option<u64>, child: &str| {
+            let mut events = paragraph_events(parent);
+            events.push(start_item(1, 0, skipped));
+            events.extend(open_item(1, 1, Some(1), child));
+            events.extend(close_items(2));
+            events
+        };
+        assert_eq!(
+            read_list_document(
+                &[
+                    list_paragraph(1, 0, "one"),
+                    list_paragraph(1, 1, "one-a"),
+                    list_paragraph(1, 0, "two"),
+                    list_paragraph(1, 1, "two-a"),
+                ],
+                nine_level_numbering(&[(0, r#"<w:numFmt w:val="none"/>"#)])
+            ),
+            document_events(vec![
+                section("one", None, "one-a"),
+                section("two", Some(2), "two-a")
+            ])
+        );
+    }
+
+    #[test]
+    fn ordered_level_restarts_under_each_bullet() {
+        let bullet = |text: &str| {
+            let mut events = vec![Event::StartUnorderedListItem {
+                id: Some("1".to_string()),
+                level: 0,
+                style_type: ListStyleType::Disc,
+            }];
+            events.extend(paragraph_events(text));
+            events
+        };
+        let close = || vec![Event::EndOrderedListItem, Event::EndUnorderedListItem];
+        assert_eq!(
+            read_list_document(
+                &[
+                    list_paragraph(1, 0, "one"),
+                    list_paragraph(1, 1, "one-a"),
+                    list_paragraph(1, 0, "two"),
+                    list_paragraph(1, 1, "two-a"),
+                ],
+                nine_level_numbering(&[(0, r#"<w:numFmt w:val="bullet"/>"#)])
+            ),
+            document_events(vec![
+                bullet("one"),
+                open_item(1, 1, Some(1), "one-a"),
+                close(),
+                bullet("two"),
+                open_item(1, 1, Some(1), "two-a"),
+                close(),
+            ])
+        );
+    }
+
+    #[test]
+    fn nested_list_restarts_across_table_cells() {
+        let doc = document_with_body(&format!(
+            "<w:tbl><w:tr><w:tc>{}{}</w:tc><w:tc>{}{}</w:tc></w:tr></w:tbl>",
+            list_paragraph(1, 0, "one"),
+            list_paragraph(1, 1, "one-a"),
+            list_paragraph(1, 0, "two"),
+            list_paragraph(1, 1, "two-a"),
+        ));
+        let mut reader = make_reader_with_numbering(&doc, nine_level_numbering(&[]));
+        let cell = |start: u64, parent: &str, child: &str| {
+            let mut events = vec![Event::StartTableCell {
+                colspan: None,
+                rowspan: None,
+                id: None,
+            }];
+            events.extend(open_item(1, 0, Some(start), parent));
+            events.extend(open_item(1, 1, Some(1), child));
+            events.extend(close_items(2));
+            events.push(Event::EndTableCell);
+            events
+        };
+        assert_eq!(
+            collect_events(&mut reader),
+            document_events(vec![
+                vec![
+                    Event::StartTable { id: None },
+                    Event::StartTableRow { id: None },
+                ],
+                cell(1, "one", "one-a"),
+                cell(2, "two", "two-a"),
+                vec![Event::EndTableRow, Event::EndTable],
+            ])
+        );
+    }
+
+    #[test]
+    fn item_after_skipped_level_continues_after_the_skipped_number() {
+        // Word shows "1", "1.1.1", "1.2", and after a second parent again
+        // "2.1.1", "2.2". The unnumbered level 1 item stands for the skipped one.
+        let section = |start: Option<u64>, parent: &str| {
+            let mut events = open_item(1, 0, start, parent);
+            events.push(start_item(1, 1, None));
+            events.extend(open_item(1, 2, Some(1), "deep"));
+            events.extend(close_items(2));
+            events.extend(open_item(1, 1, None, "next"));
+            events.extend(close_items(2));
+            events
+        };
+        assert_eq!(
+            read_list_document(
+                &[
+                    list_paragraph(1, 0, "one"),
+                    list_paragraph(1, 2, "deep"),
+                    list_paragraph(1, 1, "next"),
+                    list_paragraph(1, 0, "two"),
+                    list_paragraph(1, 2, "deep"),
+                    list_paragraph(1, 1, "next"),
+                ],
+                nine_level_numbering(&[])
+            ),
+            document_events(vec![section(Some(1), "one"), section(None, "two")])
+        );
+    }
+
+    #[test]
+    fn skipped_level_is_counted_when_a_plain_paragraph_follows() {
+        assert_eq!(
+            read_list_document(
+                &[
+                    list_paragraph(1, 1, "deep"),
+                    plain_paragraph("break"),
+                    list_paragraph(1, 0, "next"),
+                ],
+                nine_level_numbering(&[])
+            ),
+            document_events(vec![
+                vec![start_item(1, 0, None)],
+                open_item(1, 1, Some(1), "deep"),
+                close_items(2),
+                paragraph_events("break"),
+                open_item(1, 0, Some(2), "next"),
+                close_items(1),
+            ])
+        );
+    }
+
+    #[test]
+    fn numbered_heading_counts_as_a_paragraph_of_its_list() {
+        let styles = r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style>"#;
+        let doc = document_with_body(
+            &[
+                styled_list_paragraph("Heading1", 0, "title"),
+                list_paragraph(1, 0, "item"),
+            ]
+            .concat(),
+        );
+        let mut reader =
+            make_reader_with_styles_and_numbering(&doc, styles, nine_level_numbering(&[]));
+        assert_eq!(
+            collect_events(&mut reader),
+            document_events(vec![
+                vec![
+                    Event::StartHeading { level: 1, id: None },
+                    Event::Text {
+                        content: "title".to_string(),
+                    },
+                    Event::EndHeading,
+                ],
+                open_item(1, 0, Some(2), "item"),
+                close_items(1),
+            ])
+        );
+    }
+
+    #[test]
+    fn empty_item_for_skipped_level_carries_the_number_of_that_level() {
+        assert_eq!(
+            read_list_document(
+                &[
+                    list_paragraph(1, 0, "one"),
+                    list_paragraph(1, 0, "two"),
+                    plain_paragraph("break"),
+                    list_paragraph(1, 1, "two-a"),
+                    list_paragraph(1, 0, "three"),
+                ],
+                nine_level_numbering(&[])
+            ),
+            document_events(vec![
+                open_item(1, 0, Some(1), "one"),
+                close_items(1),
+                open_item(1, 0, None, "two"),
+                close_items(1),
+                paragraph_events("break"),
+                vec![start_item(1, 0, Some(2))],
+                open_item(1, 1, Some(1), "two-a"),
+                close_items(2),
+                open_item(1, 0, None, "three"),
+                close_items(1),
+            ])
         );
     }
 }

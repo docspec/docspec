@@ -1,14 +1,13 @@
 //! Outbound event state for the document parser.
 //!
 //! [`EmitState`] owns the pending event queue and the bookkeeping that decides
-//! which events to produce: open inline styles, the open list nesting stack, the
-//! per-level list counters, and the deferred preformatted close.
+//! which events to produce: open inline styles, the open list nesting stack, and
+//! the deferred preformatted close.
 //!
 //! It never reads XML. Holding it separately from the token pump is what allows
 //! a caller to borrow input and output state simultaneously.
 
 use alloc::collections::VecDeque;
-use std::collections::HashMap;
 
 use docspec_core::{Event, ListStyleType, TextStyleKind};
 
@@ -29,7 +28,6 @@ pub(crate) struct EmitState {
     queue: VecDeque<Event>,
     open_styles: Vec<TextStyleKind>,
     list_stack: Vec<ListStackEntry>,
-    list_counters: HashMap<(u32, u32), u64>,
     pending_preformatted_close: bool,
     /// True from a queued `StartPreformatted` until its `EndPreformatted`.
     in_preformatted: bool,
@@ -115,37 +113,26 @@ impl EmitState {
         }
     }
 
-    /// Increments the counter for `(num_id, ilvl)` and returns the start value to emit.
-    ///
-    /// Returns `Some(counter)` when this is the first item for this level, or when the
-    /// list is resuming after a break (non-sequential). Returns `None` when the item
-    /// immediately follows the previous item at the same level with no intervening
-    /// non-list content (sequential continuation).
-    pub(crate) fn compute_start(
-        &mut self,
-        num_id: u32,
-        ilvl: u32,
-        sequential: bool,
-    ) -> Option<u64> {
-        let counter = self.list_counters.entry((num_id, ilvl)).or_insert(0);
-        let is_first = *counter == 0;
-        let emitted_counter = counter.saturating_add(1);
-        *counter = emitted_counter;
-        (is_first || !sequential).then_some(emitted_counter)
-    }
-
     /// Reconciles the list stack for a new item at `(num_id, ilvl)`.
     ///
     /// Returns `true` if a same-level entry was found and popped from the stack
     /// (the new item is a sequential continuation of the previous item at this level).
     /// Returns `false` if the stack had no entry at this level (the list is starting
     /// fresh or resuming after a break).
-    pub(crate) fn reconcile_list_stack(
+    ///
+    /// Levels the document skips get an empty item. `number` gives the number
+    /// that Word shows for such a level. An ordered empty item carries it when
+    /// it is not 1, so that a later item at that level continues from it.
+    pub(crate) fn reconcile_list_stack<F>(
         &mut self,
         num_id: u32,
         ilvl: u32,
         is_ordered: bool,
-    ) -> bool {
+        number: F,
+    ) -> bool
+    where
+        F: Fn(u32) -> u64,
+    {
         let mut found_sequential = false;
         while let Some(top) = self.list_stack.last().copied() {
             match top.ilvl.cmp(&ilvl) {
@@ -177,7 +164,8 @@ impl EmitState {
                 is_ordered,
             });
             if is_ordered {
-                self.emit_list_item_start_ordered(num_id, phantom_ilvl, None, phantom_style);
+                let start = Some(number(phantom_ilvl)).filter(|&current| current > 1);
+                self.emit_list_item_start_ordered(num_id, phantom_ilvl, start, phantom_style);
             } else {
                 self.emit_list_item_start_unordered(num_id, phantom_ilvl, phantom_style);
             }
