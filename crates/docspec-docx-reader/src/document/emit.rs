@@ -115,10 +115,10 @@ impl EmitState {
 
     /// Reconciles the list stack for a new item at `(num_id, ilvl)`.
     ///
-    /// Returns `true` if a same-level entry was found and popped from the stack
-    /// (the new item is a sequential continuation of the previous item at this level).
-    /// Returns `false` if the stack had no entry at this level (the list is starting
-    /// fresh or resuming after a break).
+    /// Returns `true` if a same-level entry of the same list was found and popped from
+    /// the stack (the new item is a sequential continuation of the previous item at
+    /// this level). Returns `false` if the stack had no entry at this level or one of
+    /// another list (the list is starting fresh or resuming after a break).
     ///
     /// Levels the document skips get an empty item. `number` gives the number
     /// that Word shows for such a level. An ordered empty item carries it when
@@ -143,7 +143,7 @@ impl EmitState {
                 core::cmp::Ordering::Equal => {
                     self.list_stack.pop();
                     self.emit_list_item_end(top.is_ordered);
-                    found_sequential = true;
+                    found_sequential = top.num_id == num_id;
                     break;
                 }
                 core::cmp::Ordering::Less => break,

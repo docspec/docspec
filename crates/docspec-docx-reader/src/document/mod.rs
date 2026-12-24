@@ -5391,4 +5391,60 @@ mod tests {
             ])
         );
     }
+
+    #[test]
+    fn list_resumed_after_item_of_other_list_at_same_level_carries_its_number() {
+        assert_eq!(
+            read_list_document(
+                &[
+                    list_paragraph(1, 0, "one"),
+                    list_paragraph(2, 0, "other"),
+                    list_paragraph(1, 0, "two"),
+                    list_paragraph(1, 0, "three"),
+                ],
+                two_decimal_numbering()
+            ),
+            document_events(vec![
+                open_item(1, 0, Some(1), "one"),
+                close_items(1),
+                open_item(2, 0, Some(1), "other"),
+                close_items(1),
+                open_item(1, 0, Some(2), "two"),
+                close_items(1),
+                open_item(1, 0, None, "three"),
+                close_items(1),
+            ])
+        );
+    }
+
+    #[test]
+    fn first_item_after_numbered_heading_and_other_list_carries_its_number() {
+        let styles = r#"<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style>"#;
+        let doc = document_with_body(
+            &[
+                styled_list_paragraph("Heading1", 0, "title"),
+                list_paragraph(2, 0, "other"),
+                list_paragraph(1, 0, "item"),
+            ]
+            .concat(),
+        );
+        let mut reader =
+            make_reader_with_styles_and_numbering(&doc, styles, two_decimal_numbering());
+        assert_eq!(
+            collect_events(&mut reader),
+            document_events(vec![
+                vec![
+                    Event::StartHeading { level: 1, id: None },
+                    Event::Text {
+                        content: "title".to_string(),
+                    },
+                    Event::EndHeading,
+                ],
+                open_item(2, 0, Some(1), "other"),
+                close_items(1),
+                open_item(1, 0, Some(2), "item"),
+                close_items(1),
+            ])
+        );
+    }
 }

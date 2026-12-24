@@ -367,7 +367,7 @@ ReaderFixtureSnapshot {
     EndParagraph,
     EndOrderedListItem,
     EndOrderedListItem,
-    StartOrderedListItem { id: Some("14"), level: 0, start: None, style_type: Decimal },
+    StartOrderedListItem { id: Some("14"), level: 0, start: Some(2), style_type: Decimal },
     StartParagraph { alignment: None, id: None },
     Text { content: "2." },
     EndParagraph,
