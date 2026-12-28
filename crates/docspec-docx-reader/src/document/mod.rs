@@ -1408,6 +1408,86 @@ mod tests {
     }
 
     #[test]
+    fn ppr_change_keeps_current_heading_and_ignores_previous_heading() {
+        let styles = r#"<w:style w:type="paragraph" w:styleId="Heading1">
+            <w:name w:val="heading 1"/>
+        </w:style>"#;
+        let doc = document_with_body(
+            r#"<w:p><w:pPr>
+                <w:pStyle w:val="Heading1"/>
+                <w:pPrChange w:id="1" w:author="x"><w:pPr>
+                    <w:pStyle w:val="Normal"/>
+                </w:pPr></w:pPrChange>
+              </w:pPr><w:r><w:t>Now a heading</w:t></w:r></w:p>
+              <w:p><w:pPr>
+                <w:pPrChange w:id="2" w:author="x"><w:pPr>
+                    <w:pStyle w:val="Heading1"/>
+                    <w:jc w:val="right"/>
+                </w:pPr></w:pPrChange>
+              </w:pPr><w:r><w:t>Plain now</w:t></w:r></w:p>"#,
+        );
+        let mut reader = make_reader_with_styles(&doc, styles);
+        assert_eq!(
+            collect_events(&mut reader),
+            vec![
+                start_doc(),
+                Event::StartHeading { level: 1, id: None },
+                text_event("Now a heading"),
+                Event::EndHeading,
+                start_para(),
+                text_event("Plain now"),
+                Event::EndParagraph,
+                Event::EndDocument,
+            ]
+        );
+    }
+
+    #[test]
+    fn ppr_change_ignores_previous_numbering_and_alignment() {
+        let doc = document_with_body(
+            r#"<w:p><w:pPr>
+                <w:jc w:val="center"/>
+                <w:pPrChange w:id="1" w:author="x"><w:pPr>
+                    <w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>
+                    <w:jc w:val="right"/>
+                </w:pPr></w:pPrChange>
+              </w:pPr><w:r><w:t>No list</w:t></w:r></w:p>"#,
+        );
+        let mut reader = make_reader_with_numbering(&doc, decimal_numbering());
+        assert_eq!(
+            collect_events(&mut reader),
+            vec![
+                start_doc(),
+                Event::StartParagraph {
+                    alignment: Some(TextAlignment::Center),
+                    id: None,
+                },
+                text_event("No list"),
+                Event::EndParagraph,
+                Event::EndDocument,
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_ppr_resumes_after_unknown_container_with_nested_ppr() {
+        let mut reader = make_reader(
+            r#"<w:pPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                <w:extension><w:pPr><w:jc w:val="left"/></w:pPr></w:extension>
+                <w:jc w:val="center"/>
+            </w:pPr>"#,
+        );
+        let _ = read_first_start(&mut reader);
+        assert_eq!(
+            parse_ppr(&mut reader.input, &reader.package).expect("pPr parses"),
+            ResolvedParagraphProperties {
+                alignment: Some(TextAlignment::Center),
+                ..ResolvedParagraphProperties::default()
+            }
+        );
+    }
+
+    #[test]
     fn parse_ppr_empty_returns_default() {
         let mut reader = make_reader(
             r#"<w:pPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"></w:pPr>"#,
