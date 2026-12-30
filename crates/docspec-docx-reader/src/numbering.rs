@@ -225,13 +225,17 @@ where
                 }
 
                 let Some(next_depth) = element_depth.checked_sub(1) else {
-                    return Err(parse_error("malformed numbering.xml".to_string()));
+                    return Err(parse_error(
+                        "malformed numbering.xml: unexpected closing tag".to_string(),
+                    ));
                 };
                 element_depth = next_depth;
             }
             Ok(Event::Eof) => {
                 if element_depth != 0 {
-                    return Err(parse_error("malformed numbering.xml".to_string()));
+                    return Err(parse_error(
+                        "malformed numbering.xml: unclosed elements at end of file".to_string(),
+                    ));
                 }
                 return Ok(numbering);
             }
@@ -286,19 +290,10 @@ where
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::expect_used, clippy::panic)]
+
     use super::*;
     use docspec_core::Error;
-
-    macro_rules! parse_ok {
-        ($xml:expr) => {{
-            let result = parse_numbering($xml);
-            assert_eq!(result.is_ok(), true);
-            match result {
-                Ok(numbering) => numbering,
-                Err(_) => return,
-            }
-        }};
-    }
 
     #[test]
     fn resolve_returns_not_list_for_num_id_zero() {
@@ -429,7 +424,7 @@ mod tests {
     fn parse_numbering_returns_empty_for_empty_xml() {
         let xml = br#"<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>"#;
 
-        let numbering = parse_ok!(&xml[..]);
+        let numbering = parse_numbering(&xml[..]).expect("valid numbering XML");
 
         assert_eq!(numbering.abstract_levels.len(), 0);
         assert_eq!(numbering.num_to_abstract.len(), 0);
@@ -446,7 +441,7 @@ mod tests {
             </w:numbering>
         "#;
 
-        let numbering = parse_ok!(&xml[..]);
+        let numbering = parse_numbering(&xml[..]).expect("valid numbering XML");
         let result = numbering.resolve(42, 0);
 
         assert_eq!(
@@ -472,7 +467,7 @@ mod tests {
             </w:numbering>
         "#;
 
-        let numbering = parse_ok!(&xml[..]);
+        let numbering = parse_numbering(&xml[..]).expect("valid numbering XML");
 
         assert_eq!(
             numbering.resolve(9, 0),
@@ -514,7 +509,7 @@ mod tests {
             </w:numbering>
         "#;
 
-        let numbering = parse_ok!(&xml[..]);
+        let numbering = parse_numbering(&xml[..]).expect("valid numbering XML");
 
         assert_eq!(numbering.abstract_levels.len(), 0);
         assert_eq!(numbering.num_to_abstract.len(), 0);
@@ -534,7 +529,11 @@ mod tests {
 
         let result = parse_numbering(&xml[..]);
 
-        assert!(matches!(result, Err(Error::Parse { .. })));
+        let Err(Error::Parse { message, position }) = result else {
+            panic!("expected Error::Parse, got: {result:?}");
+        };
+        assert_eq!(message, "malformed numbering.xml: syntax error: tag not closed: `>` not found before end of input");
+        assert_eq!(position, None);
     }
 
     #[test]
@@ -548,7 +547,7 @@ mod tests {
             </w:numbering>
         "#;
 
-        let numbering = parse_ok!(&xml[..]);
+        let numbering = parse_numbering(&xml[..]).expect("valid numbering XML");
 
         assert_eq!(
             numbering.resolve(1, 0),
@@ -573,7 +572,7 @@ mod tests {
             </w:numbering>
         "#;
 
-        let numbering = parse_ok!(&xml[..]);
+        let numbering = parse_numbering(&xml[..]).expect("valid numbering XML");
 
         assert_eq!(
             numbering.resolve(11, 0),
@@ -609,7 +608,7 @@ mod tests {
             </w:numbering>
         "#;
 
-        let numbering = parse_ok!(&xml[..]);
+        let numbering = parse_numbering(&xml[..]).expect("valid numbering XML");
 
         assert_eq!(numbering.abstract_levels.len(), 0);
         assert_eq!(numbering.num_to_abstract.len(), 0);
@@ -623,7 +622,7 @@ mod tests {
             </w:numbering>
         "#;
 
-        let numbering = parse_ok!(&xml[..]);
+        let numbering = parse_numbering(&xml[..]).expect("valid numbering XML");
 
         assert_eq!(numbering.abstract_levels.len(), 0);
         assert_eq!(numbering.num_to_abstract.len(), 0);
@@ -637,7 +636,7 @@ mod tests {
     <w:abstractNumId w:val="99"/>
   </w:num>
 </w:numbering>"#;
-        let numbering = parse_ok!(std::io::Cursor::new(xml));
+        let numbering = parse_numbering(std::io::Cursor::new(xml)).expect("valid numbering XML");
         let result = numbering.resolve(1, 0);
         assert!(result.is_list);
         assert!(result.is_ordered);
@@ -653,7 +652,7 @@ mod tests {
   </w:abstractNum>
   <w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>
 </w:numbering>"#;
-        let numbering = parse_ok!(std::io::Cursor::new(xml));
+        let numbering = parse_numbering(std::io::Cursor::new(xml)).expect("valid numbering XML");
         let result = numbering.resolve(1, 5);
         assert!(result.is_list);
         assert!(result.is_ordered);
@@ -670,8 +669,10 @@ mod tests {
     #[test]
     fn debug_format_includes_struct_name() {
         let numbering = MinimalNumbering::new();
-        let debug_str = format!("{numbering:?}");
-        assert!(debug_str.contains("MinimalNumbering"));
+        assert_eq!(
+            format!("{numbering:?}"),
+            "MinimalNumbering { abstract_levels: {}, num_to_abstract: {} }"
+        );
     }
 
     #[test]
@@ -685,7 +686,7 @@ mod tests {
   </w:abstractNum>
   <w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>
 </w:numbering>"#;
-        let numbering = parse_ok!(std::io::Cursor::new(xml));
+        let numbering = parse_numbering(std::io::Cursor::new(xml)).expect("valid numbering XML");
         let result = numbering.resolve(1, 0);
         assert!(result.is_list);
         assert!(!result.is_ordered);
@@ -703,7 +704,7 @@ mod tests {
     <w:abstractNumId w:val="1"></w:abstractNumId>
   </w:num>
 </w:numbering>"#;
-        let numbering = parse_ok!(std::io::Cursor::new(xml));
+        let numbering = parse_numbering(std::io::Cursor::new(xml)).expect("valid numbering XML");
         let result = numbering.resolve(1, 0);
         assert!(result.is_list);
         assert!(result.is_ordered);
@@ -716,7 +717,11 @@ mod tests {
 </w:numbering>
 </w:extra>"#;
         let result = parse_numbering(std::io::Cursor::new(xml));
-        assert!(result.is_err());
+        let Err(Error::Parse { message, position }) = result else {
+            panic!("expected Error::Parse, got: {result:?}");
+        };
+        assert_eq!(message, "malformed numbering.xml: ill-formed document: close tag `</w:extra>` does not match any open tag");
+        assert_eq!(position, None);
     }
 
     #[test]
@@ -725,6 +730,13 @@ mod tests {
 <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:abstractNum w:abstractNumId="1">"#;
         let result = parse_numbering(std::io::Cursor::new(xml));
-        assert!(result.is_err());
+        let Err(Error::Parse { message, position }) = result else {
+            panic!("expected Error::Parse, got: {result:?}");
+        };
+        assert_eq!(
+            message,
+            "malformed numbering.xml: unclosed elements at end of file"
+        );
+        assert_eq!(position, None);
     }
 }

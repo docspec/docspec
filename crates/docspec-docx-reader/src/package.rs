@@ -202,7 +202,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::expect_used)]
     use core::fmt::Write as _;
     use std::collections::HashMap;
     use std::io::{Cursor, Read as _, Write as _};
@@ -334,6 +334,11 @@ mod tests {
 </w:styles>"#
     }
 
+    fn minimal_style_list() -> StyleList {
+        StyleList::parse(minimal_styles_xml().as_bytes())
+            .expect("minimal styles XML should parse into a style list")
+    }
+
     fn minimal_document_xml() -> &'static str {
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -365,7 +370,7 @@ mod tests {
 
         match result {
             Ok((style_list, hyperlink_map)) => {
-                assert!(style_list.get_by_id("Normal").is_some());
+                assert_eq!(style_list, minimal_style_list());
                 assert_eq!(hyperlink_map, HashMap::new());
             }
             Err(err) => assert_eq!(format!("{err:?}"), "expected empty hyperlink map"),
@@ -410,7 +415,7 @@ mod tests {
         );
         match result {
             Ok((style_list, hyperlink_map)) => {
-                assert!(style_list.get_by_id("Normal").is_some());
+                assert_eq!(style_list, minimal_style_list());
                 assert_eq!(hyperlink_map, expected);
             }
             Err(err) => assert_eq!(format!("{err:?}"), "expected styles and hyperlink"),
@@ -494,10 +499,10 @@ mod tests {
                 _archive,
                 mut stream,
             )) => {
-                assert!(style_list.get_by_id("Normal").is_some());
+                assert_eq!(style_list, minimal_style_list());
                 let mut document = String::new();
                 let read_result = stream.read_to_string(&mut document);
-                assert!(read_result.is_ok());
+                assert_eq!(read_result.ok(), Some(minimal_document_xml().len()));
                 assert_eq!(document, minimal_document_xml());
             }
             Err(err) => assert_eq!(format!("{err:?}"), "expected styles and document stream"),
