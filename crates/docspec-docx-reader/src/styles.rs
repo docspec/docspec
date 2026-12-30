@@ -29,15 +29,15 @@ impl StyleType {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Style {
-    id: String,
-    kind: StyleType,
-    name: Option<String>,
-    based_on: Option<String>,
+    pub(crate) id: String,
+    pub(crate) kind: StyleType,
+    pub(crate) name: Option<String>,
+    pub(crate) based_on: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StyleList {
-    styles: Vec<Style>,
+    pub(crate) styles: Vec<Style>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

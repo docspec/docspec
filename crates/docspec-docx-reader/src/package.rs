@@ -335,8 +335,14 @@ mod tests {
     }
 
     fn minimal_style_list() -> StyleList {
-        StyleList::parse(minimal_styles_xml().as_bytes())
-            .expect("minimal styles XML should parse into a style list")
+        StyleList {
+            styles: vec![crate::styles::Style {
+                id: "Normal".to_string(),
+                kind: crate::styles::StyleType::Paragraph,
+                name: Some("Normal".to_string()),
+                based_on: None,
+            }],
+        }
     }
 
     fn minimal_document_xml() -> &'static str {
