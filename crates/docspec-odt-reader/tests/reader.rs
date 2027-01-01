@@ -381,6 +381,28 @@ fn unclosed_list_item_at_eof_is_a_parse_error() {
 }
 
 #[test]
+fn block_closed_by_the_other_block_tag_is_a_parse_error() {
+    for body in [
+        "<text:p>x</text:h><text:p>y</text:p>",
+        "<text:h>x</text:p><text:p>y</text:p>",
+    ] {
+        assert_eq!(
+            parse_error(body),
+            "malformed content.xml: block closed by a mismatched tag",
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn block_left_open_by_a_stray_close_tag_is_a_parse_error() {
+    assert_eq!(
+        parse_error("<text:p>x</text:section>"),
+        "malformed content.xml: unexpected end of file"
+    );
+}
+
+#[test]
 fn end_list_item_without_start_is_ignored() {
     assert_eq!(
         body_events("<text:section><text:p>a</text:p></text:list-item>"),

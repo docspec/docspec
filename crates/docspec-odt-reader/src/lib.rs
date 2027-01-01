@@ -211,7 +211,8 @@ impl OdtReader {
     fn new(content: Box<dyn Read>) -> Self {
         let mut xml = NsReader::from_reader(BufReader::new(content));
         let config = xml.config_mut();
-        // The reader tracks element scope itself and tolerates mismatched close tags.
+        // The reader tracks element scope itself: a stray close tag is tolerated only when it
+        // leaves no block or list item open.
         config.check_end_names = false;
         // `<text:p/>` then arrives as a start and an end, like `<text:p></text:p>`.
         config.expand_empty_elements = true;
@@ -272,7 +273,11 @@ impl OdtReader {
             }
             let event = match token {
                 XmlEvent::Eof => {
-                    if self.open_elements > 0 || self.open_items > 0 || !self.saw_root {
+                    if self.open_elements > 0
+                        || self.open_items > 0
+                        || self.block.is_some()
+                        || !self.saw_root
+                    {
                         return Err(malformed("unexpected end of file"));
                     }
                     self.phase = Phase::Finished;
@@ -329,6 +334,9 @@ impl OdtReader {
             (Some(Block::Heading), H) => {
                 self.block = None;
                 Some(Event::EndHeading)
+            }
+            (Some(_), P | H) => {
+                return Err(malformed("block closed by a mismatched tag"));
             }
             (Some(_), LIST_ITEM) => {
                 return Err(malformed("list item closed before its block ends"));
