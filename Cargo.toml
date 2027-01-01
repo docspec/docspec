@@ -123,6 +123,9 @@ rest_pattern_accessible_field = "allow"
 # docx-reader `document/mod.rs` and `symbol_fonts/mod.rs` and markdown-reader `html/mod.rs`
 # is a module restructure that collides with in-flight PRs; tracked as a follow-up.
 definition_in_module_root = "allow"
+# Reason: Added to clippy::restriction in Rust 1.101. A bare `#[must_use]` on a getter or
+# constructor is idiomatic, and a reason would only repeat what the item's name and docs say.
+must_use_without_reason = "allow"
 # Reason: let x = x.trim() is idiomatic Rust transformation via shadowing
 shadow_same = "allow"
 # Reason: let reader = reader.new_wrapper() is idiomatic adapter wrapping via shadowing
