@@ -15,7 +15,7 @@ use quick_xml::{Reader, XmlVersion};
 
 /// Builds a position-less [`Error::Parse`] carrying `message`.
 #[inline]
-#[must_use]
+#[must_use = "this only builds the error; return it or the failure is lost"]
 pub fn parse_error(message: String) -> Error {
     Error::Parse {
         message,
@@ -25,7 +25,7 @@ pub fn parse_error(message: String) -> Error {
 
 /// Builds a position-less [`Error::Parse`] reading `"{context}: {err}"`.
 #[inline]
-#[must_use]
+#[must_use = "this only builds the error; return it or the failure is lost"]
 pub fn malformed<E>(context: &str, err: E) -> Error
 where
     E: Display,
@@ -36,7 +36,7 @@ where
 /// Converts a quick-xml failure: an I/O failure keeps its kind as
 /// [`Error::Io`], anything else becomes [`malformed`].
 #[inline]
-#[must_use]
+#[must_use = "this only builds the error; return it or the failure is lost"]
 pub fn xml_error(context: &str, err: quick_xml::Error) -> Error {
     match err {
         quick_xml::Error::Io(source) => Error::Io {

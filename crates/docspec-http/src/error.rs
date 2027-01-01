@@ -541,7 +541,7 @@ impl HttpError {
     /// Sentry via [`sentry::capture_error`] (walking the [`core::error::Error::source`]
     /// chain) and is logged at `warn!` level via [`core::fmt::Debug`] formatting.
     #[inline]
-    #[must_use]
+    #[must_use = "this only builds the error; return it or the failure is lost"]
     pub fn internal<E>(source: E) -> Self
     where
         E: core::error::Error + Send + Sync + 'static,

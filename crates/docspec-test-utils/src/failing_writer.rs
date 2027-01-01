@@ -70,7 +70,7 @@ impl FailingWriter {
     ///
     /// Defaults to [`io::ErrorKind::Other`].
     #[inline]
-    #[must_use]
+    #[must_use = "this returns the updated writer; dropping it loses the error kind"]
     pub fn with_kind(mut self, kind: io::ErrorKind) -> Self {
         self.kind = kind;
         self
