@@ -144,7 +144,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
     use super::*;
 
     #[test]
@@ -225,7 +225,14 @@ mod tests {
     #[test]
     fn malformed_xml_returns_error() {
         let result = parse(b"<Types><broken>");
-        assert!(matches!(result, Err(docspec_core::Error::Parse { .. })));
+        match result {
+            Err(docspec_core::Error::Parse { message, position }) => {
+                assert_eq!(message, "malformed [Content_Types].xml");
+                assert_eq!(position, None);
+            }
+            Err(other) => panic!("expected Error::Parse, got: {other:?}"),
+            Ok(_) => panic!("expected Error::Parse, got Ok"),
+        }
     }
 
     #[test]

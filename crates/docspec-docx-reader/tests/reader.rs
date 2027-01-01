@@ -51,6 +51,7 @@ mod constructor {
 
     use docspec_core::{Error, Event, EventSource as _};
     use docspec_docx_reader::DocxReader;
+    use docspec_test_utils::builders::start_document;
 
     use crate::fixture;
 
@@ -60,8 +61,11 @@ mod constructor {
             r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#,
             r#"<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body></w:body></w:document>"#,
         );
-        let result = DocxReader::from_reader(Cursor::new(bytes));
-        assert!(result.is_ok(), "expected Ok, got: {result:?}");
+        let mut reader = DocxReader::from_reader(Cursor::new(bytes)).expect("document should open");
+        assert_eq!(
+            docspec_test_utils::collect_events(&mut reader),
+            vec![start_document(), Event::EndDocument]
+        );
     }
 
     #[test]
@@ -248,10 +252,11 @@ mod constructor {
                 b"<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body></w:body></w:document>",
             ),
         ]);
-        let result = DocxReader::from_reader(Cursor::new(bytes));
-        assert!(
-            result.is_ok(),
-            "bzip2-compressed document should open: {result:?}"
+        let mut reader =
+            DocxReader::from_reader(Cursor::new(bytes)).expect("bzip2 document should open");
+        assert_eq!(
+            docspec_test_utils::collect_events(&mut reader),
+            vec![start_document(), Event::EndDocument]
         );
     }
 
@@ -285,13 +290,16 @@ mod constructor {
                 Err(e) => panic!("unexpected error after buffered open: {e:?}"),
             }
         }
-        assert!(
-            events.contains(&Event::StartDocument {
-                id: None,
-                language: None,
-                metadata: None
-            }),
-            "expected at least StartDocument event"
+        assert_eq!(
+            events,
+            vec![
+                Event::StartDocument {
+                    id: None,
+                    language: None,
+                    metadata: None,
+                },
+                Event::EndDocument,
+            ]
         );
     }
 
@@ -371,8 +379,11 @@ mod constructor {
                 b"<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body></w:body></w:document>",
             ),
         ]);
-        let result = DocxReader::from_reader(Cursor::new(bytes));
-        assert!(result.is_ok(), "expected Ok, got: {result:?}");
+        let mut reader = DocxReader::from_reader(Cursor::new(bytes)).expect("document should open");
+        assert_eq!(
+            docspec_test_utils::collect_events(&mut reader),
+            vec![start_document(), Event::EndDocument]
+        );
     }
 
     #[test]
@@ -381,8 +392,11 @@ mod constructor {
             r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#,
             r#"<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body></w:body></w:document>"#,
         );
-        let result = DocxReader::from_reader(Cursor::new(bytes));
-        assert!(result.is_ok(), "expected Ok, got: {result:?}");
+        let mut reader = DocxReader::from_reader(Cursor::new(bytes)).expect("document should open");
+        assert_eq!(
+            docspec_test_utils::collect_events(&mut reader),
+            vec![start_document(), Event::EndDocument]
+        );
     }
 
     #[test]
@@ -391,8 +405,11 @@ mod constructor {
             r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="/word/document.xml"/></Relationships>"#,
             r#"<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body></w:body></w:document>"#,
         );
-        let result = DocxReader::from_reader(Cursor::new(bytes));
-        assert!(result.is_ok(), "expected Ok, got: {result:?}");
+        let mut reader = DocxReader::from_reader(Cursor::new(bytes)).expect("document should open");
+        assert_eq!(
+            docspec_test_utils::collect_events(&mut reader),
+            vec![start_document(), Event::EndDocument]
+        );
     }
 
     #[test]
@@ -401,8 +418,11 @@ mod constructor {
             r#"<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"></Relationship></Relationships>"#,
             r#"<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body></w:body></w:document>"#,
         );
-        let result = DocxReader::from_reader(Cursor::new(bytes));
-        assert!(result.is_ok(), "expected Ok, got: {result:?}");
+        let mut reader = DocxReader::from_reader(Cursor::new(bytes)).expect("document should open");
+        assert_eq!(
+            docspec_test_utils::collect_events(&mut reader),
+            vec![start_document(), Event::EndDocument]
+        );
     }
 
     #[test]
@@ -6490,7 +6510,7 @@ mod spec_edge_cases {
 }
 
 mod resilience_tests {
-    use docspec_core::{Event, ListStyleType};
+    use docspec_core::{Error, Event, ListStyleType};
 
     use crate::fixture;
     use docspec_test_utils::builders::{start_document, start_paragraph, text};
@@ -6676,7 +6696,17 @@ mod resilience_tests {
             ),
         ]);
         let result = docspec_docx_reader::DocxReader::from_reader(std::io::Cursor::new(bytes));
-        assert!(result.is_err());
+        match result {
+            Err(Error::Parse { message, position }) => {
+                assert_eq!(
+                    message,
+                    "malformed numbering.xml: unclosed elements at end of file"
+                );
+                assert_eq!(position, None);
+            }
+            Err(other) => panic!("expected Error::Parse, got: {other:?}"),
+            Ok(_) => panic!("expected Error::Parse, got empty reader"),
+        }
     }
 
     #[test]
