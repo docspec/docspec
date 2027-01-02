@@ -11,6 +11,9 @@ use quick_xml::events::Event;
 /// Error prefix for malformed attributes in `numbering.xml`.
 const ATTRIBUTE_ERROR_CONTEXT: &str = "malformed numbering.xml attribute";
 
+/// Number of levels a list has: `ilvl` 0 to 8.
+pub const LEVEL_COUNT: usize = 9;
+
 /// Outcome of a list level definition: either a list with a style, or not a list.
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[non_exhaustive]
@@ -19,6 +22,16 @@ pub enum LevelOutcome {
     NotAList,
     /// Level is a list with the given style.
     List(ListStyleType),
+}
+
+/// Definition of one list level (`<w:lvl>`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct LevelDefinition {
+    /// Whether the level is a list, and with which style.
+    outcome: LevelOutcome,
+    /// Value of `<w:lvlRestart>`: the one-based level that restarts this one,
+    /// or 0 to never restart. `None` when absent or not a valid number.
+    restart: Option<u32>,
 }
 
 /// Result of resolving a list item's numId and ilvl to a list style.
@@ -34,8 +47,8 @@ pub struct ListLookupResult {
 
 /// Minimal numbering lookup structure mapping numId → abstractNumId → levels.
 pub struct MinimalNumbering {
-    /// Maps abstractNumId to array of level outcomes.
-    abstract_levels: HashMap<u32, [Option<LevelOutcome>; 9]>,
+    /// Maps abstractNumId to array of level definitions.
+    abstract_levels: HashMap<u32, [Option<LevelDefinition>; LEVEL_COUNT]>,
     /// Maps numId to abstractNumId.
     num_to_abstract: HashMap<u32, u32>,
 }
@@ -92,7 +105,11 @@ impl MinimalNumbering {
         let clamped_ilvl = usize::try_from(core::cmp::min(ilvl, 8)).unwrap_or(8);
 
         // Read the level outcome
-        match levels.get(clamped_ilvl).and_then(|opt| opt.as_ref()) {
+        match levels
+            .get(clamped_ilvl)
+            .and_then(|opt| opt.as_ref())
+            .map(|definition| &definition.outcome)
+        {
             None => {
                 // Level not defined: default to ordered decimal list
                 ListLookupResult {
@@ -122,6 +139,39 @@ impl MinimalNumbering {
                 }
             }
         }
+    }
+
+    /// Returns whether list `num_id` exists.
+    ///
+    /// `numId` 0 never does: it takes a paragraph out of its list (§17.9.18).
+    #[inline]
+    #[must_use]
+    pub fn defines(&self, num_id: u32) -> bool {
+        num_id != 0 && self.num_to_abstract.contains_key(&num_id)
+    }
+
+    /// Returns whether a paragraph at `used_ilvl` of list `num_id` restarts the
+    /// numbering of level `ilvl` of the same list.
+    ///
+    /// A level restarts after every shallower level, unless its
+    /// `<w:lvlRestart>` (§17.9.10) limits that to the named level and the levels
+    /// above it. The standard names only the one level; including the levels
+    /// above it is what Word does ([MS-OI29500] 2.1.282). A value that does not
+    /// name a shallower level has no effect.
+    #[inline]
+    #[must_use]
+    pub fn restarts_after(&self, num_id: u32, ilvl: u32, used_ilvl: u32) -> bool {
+        let explicit_limit = self
+            .num_to_abstract
+            .get(&num_id)
+            .and_then(|abstract_num_id| self.abstract_levels.get(abstract_num_id))
+            .zip(usize::try_from(ilvl).ok())
+            .and_then(|(levels, index)| levels.get(index))
+            .and_then(|level| level.as_ref())
+            .and_then(|definition| definition.restart);
+        // The one-based index of a level is also the count of levels down to and
+        // including it, so it is the exclusive limit for the zero-based `used_ilvl`.
+        used_ilvl < explicit_limit.map_or(ilvl, |limit| core::cmp::min(limit, ilvl))
     }
 }
 
@@ -160,6 +210,7 @@ where
     let mut current_abstract = None;
     let mut current_ilvl = None;
     let mut current_level_outcome = None;
+    let mut current_level_restart = None;
     let mut current_num = None;
 
     loop {
@@ -173,6 +224,7 @@ where
                     b"lvl" if current_abstract.is_some() => {
                         current_ilvl = attr_u32(&xml_reader, &element, b"ilvl")?;
                         current_level_outcome = None;
+                        current_level_restart = None;
                     }
                     b"numFmt" if current_abstract.is_some() && current_ilvl.is_some() => {
                         if let Some(value) =
@@ -180,6 +232,9 @@ where
                         {
                             current_level_outcome = Some(properties::parse_num_fmt(&value));
                         }
+                    }
+                    b"lvlRestart" if current_abstract.is_some() && current_ilvl.is_some() => {
+                        current_level_restart = attr_u32(&xml_reader, &element, b"val")?;
                     }
                     b"num" => {
                         current_num = attr_u32(&xml_reader, &element, b"numId")?;
@@ -202,6 +257,9 @@ where
                         current_level_outcome = Some(properties::parse_num_fmt(&value));
                     }
                 }
+                b"lvlRestart" if current_abstract.is_some() && current_ilvl.is_some() => {
+                    current_level_restart = attr_u32(&xml_reader, &element, b"val")?;
+                }
                 b"abstractNumId" => {
                     if let (Some(num_id), Some(abstract_num_id)) =
                         (current_num, attr_u32(&xml_reader, &element, b"val")?)
@@ -218,6 +276,7 @@ where
                         current_abstract,
                         &mut current_ilvl,
                         &mut current_level_outcome,
+                        &mut current_level_restart,
                     ),
                     b"abstractNum" => current_abstract = None,
                     b"num" => current_num = None,
@@ -249,6 +308,7 @@ fn finish_level(
     current_abstract: Option<u32>,
     current_ilvl: &mut Option<u32>,
     current_level_outcome: &mut Option<LevelOutcome>,
+    current_level_restart: &mut Option<u32>,
 ) {
     if let (Some(abstract_num_id), Some(ilvl)) = (current_abstract, *current_ilvl) {
         let levels = numbering
@@ -257,16 +317,18 @@ fn finish_level(
             .or_insert_with(|| core::array::from_fn(|_| None));
         let clamped_ilvl = usize::try_from(core::cmp::min(ilvl, 8)).unwrap_or(8);
         if let Some(level) = levels.get_mut(clamped_ilvl) {
-            *level = Some(
-                current_level_outcome
+            *level = Some(LevelDefinition {
+                outcome: current_level_outcome
                     .take()
                     .unwrap_or(LevelOutcome::List(ListStyleType::Decimal)),
-            );
+                restart: *current_level_restart,
+            });
         }
     }
 
     *current_ilvl = None;
     *current_level_outcome = None;
+    *current_level_restart = None;
 }
 
 fn attr_u32<R>(
@@ -298,6 +360,13 @@ mod tests {
                 Err(_) => return,
             }
         }};
+    }
+
+    fn definition(outcome: LevelOutcome) -> LevelDefinition {
+        LevelDefinition {
+            outcome,
+            restart: None,
+        }
     }
 
     #[test]
@@ -354,7 +423,7 @@ mod tests {
         let mut numbering = MinimalNumbering::new();
         numbering.num_to_abstract.insert(1, 1);
         let mut levels = core::array::from_fn(|_| None);
-        levels[0] = Some(LevelOutcome::NotAList);
+        levels[0] = Some(definition(LevelOutcome::NotAList));
         numbering.abstract_levels.insert(1, levels);
 
         let result = numbering.resolve(1, 0);
@@ -369,7 +438,7 @@ mod tests {
         let mut numbering = MinimalNumbering::new();
         numbering.num_to_abstract.insert(1, 1);
         let mut levels = core::array::from_fn(|_| None);
-        levels[0] = Some(LevelOutcome::List(ListStyleType::LowerAlpha));
+        levels[0] = Some(definition(LevelOutcome::List(ListStyleType::LowerAlpha)));
         numbering.abstract_levels.insert(1, levels);
 
         let result = numbering.resolve(1, 0);
@@ -396,7 +465,7 @@ mod tests {
             let mut numbering = MinimalNumbering::new();
             numbering.num_to_abstract.insert(1, 1);
             let mut levels = core::array::from_fn(|_| None);
-            levels[0] = Some(LevelOutcome::List(style));
+            levels[0] = Some(definition(LevelOutcome::List(style)));
             numbering.abstract_levels.insert(1, levels);
 
             let result = numbering.resolve(1, 0);
@@ -415,7 +484,7 @@ mod tests {
         let mut numbering = MinimalNumbering::new();
         numbering.num_to_abstract.insert(1, 1);
         let mut levels = core::array::from_fn(|_| None);
-        levels[8] = Some(LevelOutcome::List(ListStyleType::UpperRoman));
+        levels[8] = Some(definition(LevelOutcome::List(ListStyleType::UpperRoman)));
         numbering.abstract_levels.insert(1, levels);
 
         let result = numbering.resolve(1, 15);
@@ -726,5 +795,112 @@ mod tests {
   <w:abstractNum w:abstractNumId="1">"#;
         let result = parse_numbering(std::io::Cursor::new(xml));
         assert!(result.is_err());
+    }
+
+    /// For levels 0 to 8 of `num_id`, the shallower levels that restart it.
+    fn restart_triggers(numbering: &MinimalNumbering, num_id: u32) -> Vec<Vec<u32>> {
+        (0..9)
+            .map(|ilvl| {
+                (0..9)
+                    .filter(|&used| numbering.restarts_after(num_id, ilvl, used))
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Restart triggers when no level has a `<w:lvlRestart>`.
+    fn default_triggers() -> Vec<Vec<u32>> {
+        (0..9).map(|ilvl| (0..ilvl).collect()).collect()
+    }
+
+    #[test]
+    fn restarts_after_every_shallower_level_by_default() {
+        let mut numbering = MinimalNumbering::new();
+        // 1: unknown abstractNum. 2: no levels defined. 9: unknown numId.
+        numbering.num_to_abstract.insert(1, 999);
+        numbering.num_to_abstract.insert(2, 2);
+        numbering
+            .abstract_levels
+            .insert(2, core::array::from_fn(|_| None));
+
+        for num_id in [1, 2, 9] {
+            assert_eq!(
+                restart_triggers(&numbering, num_id),
+                default_triggers(),
+                "numId {num_id}"
+            );
+        }
+    }
+
+    #[test]
+    fn defines_only_lists_with_a_nonzero_num_id_in_the_part() {
+        let mut numbering = MinimalNumbering::new();
+        numbering.num_to_abstract.insert(0, 1);
+        numbering.num_to_abstract.insert(5, 1);
+
+        assert_eq!(
+            [0, 1, 5].map(|num_id| numbering.defines(num_id)),
+            [false, false, true]
+        );
+    }
+
+    #[test]
+    fn parse_numbering_reads_lvl_restart_of_each_level() {
+        let xml = br#"
+            <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                <w:abstractNum w:abstractNumId="1">
+                    <w:lvl w:ilvl="0"><w:lvlRestart w:val="1"/></w:lvl>
+                    <w:lvl w:ilvl="1"><w:lvlRestart w:val="0"/></w:lvl>
+                    <w:lvl w:ilvl="2"/>
+                    <w:lvl w:ilvl="3"><w:lvlRestart w:val="2"></w:lvlRestart></w:lvl>
+                    <w:lvl w:ilvl="4"><w:numFmt w:val="decimal"/></w:lvl>
+                    <w:lvl w:ilvl="5"><w:lvlRestart w:val="6"/></w:lvl>
+                    <w:lvl w:ilvl="6"><w:lvlRestart w:val="nope"/></w:lvl>
+                    <w:lvl w:ilvl="7"><w:lvlRestart/></w:lvl>
+                    <w:lvl w:ilvl="8"><w:lvlRestart w:val="7"/></w:lvl>
+                </w:abstractNum>
+                <w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num>
+            </w:numbering>
+        "#;
+
+        assert_eq!(
+            restart_triggers(&parse_ok!(&xml[..]), 1),
+            vec![
+                vec![],
+                vec![],
+                vec![0, 1],
+                vec![0, 1],
+                vec![0, 1, 2, 3],
+                vec![0, 1, 2, 3, 4],
+                vec![0, 1, 2, 3, 4, 5],
+                vec![0, 1, 2, 3, 4, 5, 6],
+                vec![0, 1, 2, 3, 4, 5, 6],
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_numbering_ignores_lvl_restart_in_level_override() {
+        // Word ignores `<w:lvlRestart>` there ([MS-OI29500] 2.1.282).
+        let xml = br#"
+            <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                <w:lvlRestart w:val="0"/>
+                <w:abstractNum w:abstractNumId="1">
+                    <w:lvlRestart w:val="0"/>
+                    <w:lvl w:ilvl="1"><w:numFmt w:val="decimal"/></w:lvl>
+                </w:abstractNum>
+                <w:num w:numId="1">
+                    <w:abstractNumId w:val="1"/>
+                    <w:lvlOverride w:ilvl="1">
+                        <w:lvl w:ilvl="1"><w:lvlRestart w:val="0"/></w:lvl>
+                    </w:lvlOverride>
+                </w:num>
+            </w:numbering>
+        "#;
+
+        assert_eq!(
+            restart_triggers(&parse_ok!(&xml[..]), 1),
+            default_triggers()
+        );
     }
 }
