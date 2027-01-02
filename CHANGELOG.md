@@ -12,6 +12,24 @@ For pre-1.5.0 history of individual crates, see git tags matching
 
 ## [Unreleased]
 
+## [2.0.0-rc.6](https://github.com/docspec/docspec/compare/v2.0.0-rc.5...v2.0.0-rc.6) - 2027-01-02
+
+### Added
+
+- [**breaking**] let readers take sources that are not Send
+
+### Fixed
+
+- *(markdown-reader)* drop a raw <br> outside any block
+
+### Other
+
+- [**breaking**] document thread-local conversion and asset streaming
+- *(http,xml,test-utils)* explain must_use where ignoring the result hides a bug
+- Merge pull request #600 from docspec/fix/markdown-leading-br
+- *(deps)* update dependencies
+- update Cargo.lock dependencies
+
 ## [2.0.0-rc.5](https://github.com/docspec/docspec/compare/v2.0.0-rc.4...v2.0.0-rc.5) - 2026-12-15
 
 ### Added
