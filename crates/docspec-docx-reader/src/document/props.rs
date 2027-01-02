@@ -320,10 +320,10 @@ pub(super) fn parse_ppr(
                 b"numPr" => {
                     props.list_info = parse_numpr(input)?;
                 }
-                b"rPr" => {
-                    input.skip_subtree(&start)?;
-                }
-                _ => {}
+                // Read inserted and moved-in properties as current. Skip other
+                // containers, including the previous w:pPr inside w:pPrChange.
+                b"ins" | b"moveTo" => {}
+                _ => input.skip_subtree(&start)?,
             },
             quick_xml::events::Event::End(end) if end.local_name().as_ref() == b"pPr" => {
                 return Ok(props);
