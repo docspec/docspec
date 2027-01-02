@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "docspec"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec-blocknote-writer",
  "docspec-core",
@@ -772,7 +772,7 @@ dependencies = [
 
 [[package]]
 name = "docspec-blocknote-writer"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "base64 0.23.1",
  "docspec-core",
@@ -785,7 +785,7 @@ dependencies = [
 
 [[package]]
 name = "docspec-cli"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -805,14 +805,14 @@ dependencies = [
 
 [[package]]
 name = "docspec-core"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "docspec-docx-reader"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec-blocknote-writer",
  "docspec-core",
@@ -828,7 +828,7 @@ dependencies = [
 
 [[package]]
 name = "docspec-html-reader"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec-core",
  "docspec-test-utils",
@@ -837,7 +837,7 @@ dependencies = [
 
 [[package]]
 name = "docspec-html-writer"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec-core",
  "docspec-test-utils",
@@ -846,7 +846,7 @@ dependencies = [
 
 [[package]]
 name = "docspec-http"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "axum",
  "docspec",
@@ -876,7 +876,7 @@ dependencies = [
 
 [[package]]
 name = "docspec-json"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec-core",
  "struson",
@@ -884,7 +884,7 @@ dependencies = [
 
 [[package]]
 name = "docspec-markdown-reader"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec-core",
  "docspec-test-utils",
@@ -895,14 +895,14 @@ dependencies = [
 
 [[package]]
 name = "docspec-markdown-writer"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec-core",
 ]
 
 [[package]]
 name = "docspec-odt-reader"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec-core",
  "docspec-test-utils",
@@ -914,7 +914,7 @@ dependencies = [
 
 [[package]]
 name = "docspec-oxa-writer"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec-core",
  "docspec-json",
@@ -924,7 +924,7 @@ dependencies = [
 
 [[package]]
 name = "docspec-pandoc-native-writer"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec-core",
  "docspec-test-utils",
@@ -932,7 +932,7 @@ dependencies = [
 
 [[package]]
 name = "docspec-test-utils"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec-core",
  "docspec-docx-reader",
@@ -943,7 +943,7 @@ dependencies = [
 
 [[package]]
 name = "docspec-wasm"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec",
  "docspec-core",
@@ -954,7 +954,7 @@ dependencies = [
 
 [[package]]
 name = "docspec-xml"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec-core",
  "quick-xml",
@@ -962,7 +962,7 @@ dependencies = [
 
 [[package]]
 name = "docspec-zip"
-version = "2.0.0-rc.5"
+version = "2.0.0-rc.6"
 dependencies = [
  "docspec-core",
  "flate2",
