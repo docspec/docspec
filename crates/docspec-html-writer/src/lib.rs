@@ -2,12 +2,19 @@
 
 //! Streaming HTML5 writer for `DocSpec` events.
 //!
-//! **Experimental.** This writer emits paragraphs, headings, thematic breaks and
-//! text, and nothing else. Heading levels 1–6 become `<h1>`–`<h6>`; HTML has no
-//! deeper level, so any other level becomes `<p>` and keeps its text. A thematic
-//! break becomes `<hr>`. Lists, tables, links, images, text styles, block quotes,
-//! preformatted blocks, line breaks and soft breaks are all silently dropped, as is any `Text` event that arrives outside a paragraph or heading. Do
-//! not rely on this writer where fidelity matters.
+//! **Experimental.** This writer emits paragraphs, headings, thematic breaks,
+//! preformatted (code) blocks and their text, and nothing else. Heading levels 1–6
+//! become `<h1>`–`<h6>`; HTML has no deeper level, so any other level becomes `<p>`
+//! and keeps its text. A thematic break becomes `<hr>`. Lists, tables, links,
+//! images, text styles and block quotes are all silently dropped, as are breaks
+//! outside a code block and any `Text` event that arrives outside a paragraph,
+//! heading or code block. Do not rely on this writer where fidelity matters.
+//!
+//! A preformatted block becomes `<pre><code>…</code></pre>`, with
+//! `class="language-…"` on `<code>` when the block names a language. Its text is
+//! escaped and written as it arrives, and `LineBreak` and `SoftBreak` inside it
+//! each become a newline. Block ids are not written, for code blocks as for
+//! paragraphs.
 
 use docspec_core::{Event, EventSink, Result};
 use html5ever::serialize::{HtmlSerializer, SerializeOpts, Serializer as _};
@@ -27,11 +34,21 @@ const HR: LocalName = local_name!("hr");
 const HTML: LocalName = local_name!("html");
 const P: LocalName = local_name!("p");
 
-/// The block whose element is currently open.
-enum Block {
-    /// A heading, holding the element it was written as.
-    Heading(LocalName),
-    Paragraph,
+/// Where the writer is in the document: exactly one of these at any time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Phase {
+    /// Before `StartDocument`: nothing written yet.
+    NotStarted,
+    /// Inside `<body>`, between blocks.
+    InBody,
+    /// Inside a `<p>`.
+    InParagraph,
+    /// Inside a heading, holding the element it was written as.
+    InHeading(LocalName),
+    /// Inside the `<pre><code>` of a preformatted block.
+    InPreformatted,
+    /// After `EndDocument`: `</body></html>` written, every further event ignored.
+    Finished,
 }
 
 /// A streaming HTML5 writer for `DocSpec` events.
@@ -43,10 +60,8 @@ enum Block {
 ///
 /// * `W` - Any type implementing [`Write`]
 pub struct HtmlWriter<W: Write> {
-    finished: bool,
-    open_block: Option<Block>,
+    phase: Phase,
     serializer: HtmlSerializer<W>,
-    started: bool,
 }
 
 impl<W: Write> HtmlWriter<W> {
@@ -61,10 +76,8 @@ impl<W: Write> HtmlWriter<W> {
     #[must_use]
     pub fn new(writer: W) -> Self {
         Self {
+            phase: Phase::NotStarted,
             serializer: HtmlSerializer::new(writer, SerializeOpts::default()),
-            started: false,
-            finished: false,
-            open_block: None,
         }
     }
 
@@ -72,6 +85,29 @@ impl<W: Write> HtmlWriter<W> {
         let name = QualName::new(None, ns!(html), local);
         self.serializer
             .start_elem(name, core::iter::empty::<(&QualName, &str)>())?;
+        Ok(())
+    }
+
+    /// Opens `<pre><code>`, with `class="language-{syntax}"` on `<code>` when
+    /// `syntax` names a language.
+    fn open_preformatted(&mut self, syntax: Option<&str>) -> Result<()> {
+        self.open(local_name!("pre"))?;
+        let class = syntax
+            .filter(|language| !language.is_empty())
+            .map(|language| format!("language-{language}"));
+        let class_name = QualName::new(None, ns!(), local_name!("class"));
+        let attrs = class.as_deref().map(|value| (&class_name, value));
+        let code = QualName::new(None, ns!(html), local_name!("code"));
+        self.serializer.start_elem(code, attrs.into_iter())?;
+        self.phase = Phase::InPreformatted;
+        Ok(())
+    }
+
+    /// Closes the `</code></pre>` opened by [`Self::open_preformatted`].
+    fn close_preformatted(&mut self) -> Result<()> {
+        self.close(local_name!("code"))?;
+        self.close(local_name!("pre"))?;
+        self.phase = Phase::InBody;
         Ok(())
     }
 }
@@ -86,66 +122,72 @@ impl<W: Write> EventSink for HtmlWriter<W> {
     #[inline]
     fn handle_event(&mut self, event: Event) -> Result<()> {
         match event {
-            Event::StartDocument { .. } => {
-                if !self.started && !self.finished {
-                    self.open(HTML)?;
-                    self.open(BODY)?;
-                    self.started = true;
-                }
+            Event::StartDocument { .. } if self.phase == Phase::NotStarted => {
+                self.open(HTML)?;
+                self.open(BODY)?;
+                self.phase = Phase::InBody;
             }
             Event::EndDocument => {
-                if self.started && !self.finished {
-                    match self.open_block.take() {
-                        Some(Block::Heading(name)) => self.close(name)?,
-                        Some(Block::Paragraph) => self.close(P)?,
-                        None => {}
-                    }
-                    self.close(BODY)?;
-                    self.close(HTML)?;
-                    self.finished = true;
+                match &self.phase {
+                    Phase::NotStarted | Phase::Finished => return Ok(()),
+                    Phase::InParagraph => self.close(P)?,
+                    Phase::InHeading(name) => self.close(name.clone())?,
+                    Phase::InPreformatted => self.close_preformatted()?,
+                    Phase::InBody => {}
                 }
+                self.close(BODY)?;
+                self.close(HTML)?;
+                self.phase = Phase::Finished;
             }
-            Event::StartParagraph { .. } => {
-                if self.started && !self.finished && self.open_block.is_none() {
-                    self.open(P)?;
-                    self.open_block = Some(Block::Paragraph);
-                }
+            Event::StartParagraph { .. } if self.phase == Phase::InBody => {
+                self.open(P)?;
+                self.phase = Phase::InParagraph;
             }
-            Event::EndParagraph => {
-                if matches!(self.open_block, Some(Block::Paragraph)) {
-                    self.close(P)?;
-                    self.open_block = None;
-                }
+            Event::EndParagraph if self.phase == Phase::InParagraph => {
+                self.close(P)?;
+                self.phase = Phase::InBody;
             }
-            Event::StartHeading { level, .. } => {
-                if self.started && !self.finished && self.open_block.is_none() {
-                    let name = level
-                        .checked_sub(1)
-                        .and_then(|index| HEADINGS.get(usize::from(index)).cloned())
-                        .unwrap_or(P);
-                    self.open(name.clone())?;
-                    self.open_block = Some(Block::Heading(name));
-                }
+            Event::StartHeading { level, .. } if self.phase == Phase::InBody => {
+                let name = level
+                    .checked_sub(1)
+                    .and_then(|index| HEADINGS.get(usize::from(index)).cloned())
+                    .unwrap_or(P);
+                self.open(name.clone())?;
+                self.phase = Phase::InHeading(name);
             }
             Event::EndHeading => {
-                if let Some(Block::Heading(name)) = &self.open_block {
+                if let Phase::InHeading(name) = &self.phase {
                     self.close(name.clone())?;
-                    self.open_block = None;
+                    self.phase = Phase::InBody;
                 }
             }
-            Event::ThematicBreak { .. } => {
-                if self.started && !self.finished && self.open_block.is_none() {
-                    // Close it too: the serializer drops all output after an unclosed void element.
-                    self.open(HR)?;
-                    self.close(HR)?;
-                }
+            Event::ThematicBreak { .. } if self.phase == Phase::InBody => {
+                // Close it too: the serializer drops all output after an unclosed void element.
+                self.open(HR)?;
+                self.close(HR)?;
             }
-            Event::Text { content } if self.open_block.is_some() => {
+            Event::StartPreformatted { syntax, .. } if self.phase == Phase::InBody => {
+                self.open_preformatted(syntax.as_deref())?;
+            }
+            Event::EndPreformatted if self.phase == Phase::InPreformatted => {
+                self.close_preformatted()?;
+            }
+            Event::Text { content }
+                if matches!(
+                    self.phase,
+                    Phase::InParagraph | Phase::InHeading(_) | Phase::InPreformatted
+                ) =>
+            {
                 self.serializer.write_text(&content)?;
             }
+            // Inside <pre> a newline is a line break; <br> would not be code text.
+            Event::LineBreak | Event::SoftBreak if self.phase == Phase::InPreformatted => {
+                self.serializer.write_text("\n")?;
+            }
             _ => {
-                // Every other event (lists, tables, links, images, text styles, line and
-                // soft breaks, and Text outside a paragraph or heading) is dropped; see the
+                // Every other event (lists, tables, links, images, text styles, breaks
+                // outside a code block, Text outside a paragraph, heading or code block,
+                // and a block start while another block is open) is dropped; see the
                 // crate docs.
             }
         }
@@ -565,6 +607,45 @@ mod tests {
         events.extend(doc([]));
         events.push(Event::ThematicBreak { id: None });
         assert_output(events, "<html><body></body></html>");
+    }
+
+    #[test]
+    fn heading_and_thematic_break_inside_preformatted_are_ignored() {
+        assert_output(
+            doc([
+                Event::StartPreformatted {
+                    id: None,
+                    syntax: None,
+                },
+                Event::StartHeading { level: 1, id: None },
+                Event::Text {
+                    content: "a".to_string(),
+                },
+                Event::EndHeading,
+                Event::ThematicBreak { id: None },
+                Event::EndPreformatted,
+            ]),
+            "<html><body><pre><code>a</code></pre></body></html>",
+        );
+    }
+
+    #[test]
+    fn preformatted_inside_heading_is_ignored() {
+        assert_output(
+            doc([
+                Event::StartHeading { level: 1, id: None },
+                Event::StartPreformatted {
+                    id: None,
+                    syntax: None,
+                },
+                Event::Text {
+                    content: "a".to_string(),
+                },
+                Event::EndPreformatted,
+                Event::EndHeading,
+            ]),
+            "<html><body><h1>a</h1></body></html>",
+        );
     }
 
     #[test]

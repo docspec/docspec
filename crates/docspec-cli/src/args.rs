@@ -138,7 +138,7 @@ const fn output_format_help(format: docspec::OutputFormat) -> &'static str {
             "`BlockNote` JSON — supported: headings, lists, tables, links, images, styles"
         }
         docspec::OutputFormat::Html => {
-            "HTML5 — EXPERIMENTAL: paragraphs, headings and thematic breaks, text only; lists, tables, links and images are silently dropped"
+            "HTML5 — EXPERIMENTAL: paragraphs, headings, thematic breaks, code blocks and text; lists, tables, links and images are silently dropped"
         }
         docspec::OutputFormat::Oxa => {
             "`oxa.dev` JSON — EXPERIMENTAL: paragraphs, headings, thematic breaks, bold, italic, subscript and superscript only; lists, tables, links and images are silently dropped"

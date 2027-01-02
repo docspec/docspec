@@ -35,7 +35,8 @@ pub enum OutputFormat {
     /// `BlockNote` JSON. Available when the `blocknote` feature is enabled.
     #[cfg(feature = "blocknote-writer")]
     Blocknote,
-    /// HTML5 (paragraphs, headings and thematic breaks only; `<p>`, `<h1>`–`<h6>`, `<hr>` and text).
+    /// HTML5 (paragraphs, headings, thematic breaks, code blocks and text; `<p>`,
+    /// `<h1>`–`<h6>`, `<hr>` and `<pre><code>` elements only).
     /// Available when the `html-writer` feature is enabled.
     #[cfg(feature = "html-writer")]
     Html,

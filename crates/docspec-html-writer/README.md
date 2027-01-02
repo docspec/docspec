@@ -48,16 +48,24 @@ rather than hand-writing events.
 ## What it handles today
 
 Handled: `StartDocument`, `EndDocument`, `StartParagraph`, `EndParagraph`,
-`StartHeading`, `EndHeading`, `ThematicBreak` (as `<hr>`, between blocks), and `Text` while a paragraph or heading is open. Text is
-escaped for `&`, `<`, and `>`. Heading levels 1–6 become `<h1>`–`<h6>`; HTML has no
-deeper heading, so any other level becomes `<p>` and keeps its text.
+`StartHeading`, `EndHeading`, `StartPreformatted`, `EndPreformatted`, `ThematicBreak`
+(as `<hr>`, between blocks), and `Text` while a paragraph, heading or preformatted block
+is open. Text is escaped for `&`, `<`, and `>`. Heading levels 1–6 become `<h1>`–`<h6>`;
+HTML has no deeper heading, so any other level becomes `<p>` and keeps its text.
+
+A preformatted block becomes `<pre><code>…</code></pre>`. When `StartPreformatted`
+carries a `syntax`, `<code>` gets `class="language-{syntax}"` (the attribute value is
+escaped). Inside the block, text keeps its whitespace and newlines, and `LineBreak` and
+`SoftBreak` each become a newline. The code is written as it arrives, never held back.
+Block ids are not written, for code blocks as for paragraphs.
 
 Silently ignored: `StartBlockQuote`/`EndBlockQuote`, `StartCaption`/`EndCaption`, every
 definition-list event, `StartFootnote`/`EndFootnote`/`FootnoteRef`,
-`StartLink`/`EndLink`, both list-item pairs,
-`StartPreformatted`/`EndPreformatted`, every table event,
-`StartTextStyle`/`EndTextStyle`, `Image`, `LineBreak`, and `SoftBreak`. `Text` outside a paragraph or heading is also ignored. An open
-paragraph or heading is closed automatically on `EndDocument`.
+`StartLink`/`EndLink`, both list-item pairs, every table event,
+`StartTextStyle`/`EndTextStyle`, `Image`, and `LineBreak` and `SoftBreak` outside a
+preformatted block. `Text` outside a paragraph, heading or preformatted block is also
+ignored, as is a block that starts while another is still open. An open paragraph,
+heading or preformatted block is closed automatically on `EndDocument`.
 
 ## Related
 
