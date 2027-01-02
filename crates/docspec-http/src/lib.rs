@@ -22,7 +22,7 @@ pub use server::{serve, ServerConfig, ServerError};
 
 /// Initialize Sentry (if DSN env var set) and return a guard that flushes Sentry on drop.
 /// MUST be called BEFORE building the tokio runtime; `main()` MUST hold the returned guard for the entire process lifetime.
-#[must_use]
+#[must_use = "dropping the guard flushes and shuts down Sentry; bind it to a named variable for the life of the process"]
 #[inline]
 pub fn init_telemetry() -> telemetry::TelemetryGuard {
     telemetry::init()

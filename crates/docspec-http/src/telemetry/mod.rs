@@ -24,7 +24,7 @@ impl Drop for TelemetryGuard {
 }
 
 /// Initializes telemetry from the configured environment and returns its guard.
-#[must_use]
+#[must_use = "dropping the guard flushes and shuts down Sentry; bind it to a named variable for the life of the process"]
 #[inline]
 pub fn init() -> TelemetryGuard {
     #[cfg(feature = "sentry")]
@@ -38,7 +38,7 @@ pub fn init() -> TelemetryGuard {
 
 /// Returns the Sentry tracing layers when telemetry is initialized.
 #[cfg(feature = "sentry")]
-#[must_use]
+#[must_use = "the layer does nothing until it is added to a subscriber"]
 #[inline]
 pub fn tracing_layer<S>() -> Option<impl tracing_subscriber::Layer<S> + Send + Sync>
 where
@@ -51,7 +51,7 @@ where
 
 /// Returns a tower layer that binds a Sentry hub to each request when telemetry is initialized.
 #[cfg(feature = "sentry")]
-#[must_use]
+#[must_use = "the layer does nothing until it is added to a router"]
 #[inline]
 pub fn tower_new_layer(
 ) -> Option<::sentry::integrations::tower::NewSentryLayer<axum::http::Request<axum::body::Body>>> {
@@ -62,7 +62,7 @@ pub fn tower_new_layer(
 
 /// Returns a tower HTTP layer that enriches Sentry events when telemetry is initialized.
 #[cfg(feature = "sentry")]
-#[must_use]
+#[must_use = "the layer does nothing until it is added to a router"]
 #[inline]
 pub fn tower_http_layer() -> Option<::sentry::integrations::tower::SentryHttpLayer> {
     ::sentry::Hub::current()
