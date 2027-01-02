@@ -78,7 +78,6 @@ None exist today. A request body size limit (#497, `413 Content Too Large`) and 
 - ODT `content.xml` size and node size are unbounded (#582): `from_reader` (as the HTTP server uses) buffers the whole decompressed `content.xml`, and `from_path` holds the largest single XML node in memory. The total text that `<text:s text:c>` space runs expand to is also unbounded (#583).
 - The Markdown reader reads the whole source into memory before parsing (pulldown-cmark borrows it), so memory is proportional to the input size (#572).
 - The BlockNote writer buffers nested tables and block-level content found inside table cells until the outermost table closes, so memory is proportional to that content (#416).
-- The Pandoc native writer buffers each code block and inline code span in full before writing it, so memory is proportional to the largest one (#460).
 
 The streaming architecture is what makes the rest of a document cost constant memory: events flow one at a time from reader to writer. The limits tracked above are needed in the places where a format lets one node, one part, one nesting chain or one table defeat that.
 
